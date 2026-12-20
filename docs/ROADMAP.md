@@ -90,6 +90,19 @@ Este documento rastrea el progreso real del proyecto por hitos. Cada vez que se 
 
 ---
 
+## Hito 4.5 — Técnicas de Pintura (4+2), 5 Dificultades y Panel de Logros
+**Estado:** Completado
+
+- [x] Reemplazar modos *Atelier / Flujo / Bruma* por 6 técnicas pictóricas en GPU y audio procedural (4 base + 2 desbloqueables por escena).
+- [x] Generar 5 niveles de dificultad reales (`d1..d5`, de 16/210 a 66/2.500) para las 6 obras (30 paquetes compartiendo `art.jpg`).
+- [x] Ampliar textura de estado GPU a `2048×12` (hasta 8.191 regiones) y adaptar zoom/bloques guía (`3×2`, `4×3`, `5×4`).
+- [x] Implementar **Panel de Logros** por temática con estrellas de dificultad y sellos de técnicas.
+- [x] Migrar persistencia automática a `v3` (`obra + dificultad + técnica`) y actualizar `verify-catalog.mjs`.
+
+**Criterio de salida:** rejugabilidad real por técnica y dificultad, con medallero ordenado y despliegue automático en GitHub Pages.
+
+---
+
 ## Hito 5 — Fase 2: Modo *"Diorama Blanco"* (3D)
 **Estado:** Futuro
 

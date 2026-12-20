@@ -128,7 +128,7 @@ export class AmbientOverlay {
     const lanternsAwake = state.isAmbientAwake('lanterns') || state.isCompleted || isNight;
 
     // Estrellas tenues en Noche de Faroles.
-    if (isNight && state.gameMode !== 'bruma') {
+    if (isNight) {
       for (let i = 0; i < this.stars.length; i++) {
         const s = this.stars[i];
         if (!s) continue;

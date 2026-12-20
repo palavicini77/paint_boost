@@ -1,7 +1,7 @@
 import type {
   AtmosphereId,
-  FlujoBestRecord,
-  GameMode,
+  DifficultyLevel,
+  PaintingTechnique,
   SavedProgress,
   StrokeRecord,
   UnlockData,
@@ -10,9 +10,17 @@ import type {
 
 const PREFS_KEY = 'paint_boost:v1:prefs';
 const UNLOCKS_KEY = 'paint_boost:v1:unlocks';
-const PROGRESS_PREFIX = 'paint_boost:v2:progress:';
+const PROGRESS_PREFIX = 'paint_boost:v3:progress:';
 
-const VALID_MODES: ReadonlySet<string> = new Set(['atelier', 'flujo', 'bruma']);
+const VALID_TECHNIQUES: ReadonlySet<string> = new Set([
+  'watercolor',
+  'impasto',
+  'stained_glass',
+  'kintsugi',
+  'chalk_dark',
+  'pointillism',
+]);
+const VALID_DIFFICULTIES: ReadonlySet<number> = new Set([1, 2, 3, 4, 5]);
 const VALID_ATMOSPHERES: ReadonlySet<string> = new Set(['noon', 'sunset', 'night', 'dawn']);
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
@@ -21,16 +29,18 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   highContrastNumbers: false,
   onboardingDismissed: false,
   lastArtworkId: 'terraza-sobre-el-egeo',
-  lastMode: 'atelier',
+  lastTechnique: 'watercolor',
+  lastDifficulty: 2,
   lastAtmosphere: 'noon',
 };
 
 export const DEFAULT_UNLOCKS: UnlockData = {
-  version: 1,
+  version: 2,
   completedArtworkIds: [],
+  completedDifficulties: {},
+  completedTechniques: {},
   sunHoursUnlocked: false,
   previewUnlocked: false,
-  flujoBest: {},
 };
 
 function safeGet(storage: Storage | null, key: string): string | null {
@@ -86,7 +96,8 @@ function isValidStroke(value: unknown): value is StrokeRecord {
 }
 
 /**
- * Persistencia local versionada (`paint_boost:v2:progress:*` para obras realistas).
+ * Persistencia local automática versionada (`paint_boost:v3:progress:*`).
+ * Cada combinación (obra, dificultad, técnica) guarda su propio lienzo independiente.
  */
 export class StorageService {
   private readonly storage: Storage | null;
@@ -96,8 +107,12 @@ export class StorageService {
     this.storage = storage === undefined ? getDefaultStorage() : storage;
   }
 
-  private progressKey(artworkId: string, mode: GameMode): string {
-    return `${PROGRESS_PREFIX}${artworkId}:${mode}`;
+  private progressKey(
+    artworkId: string,
+    difficulty: DifficultyLevel,
+    technique: PaintingTechnique,
+  ): string {
+    return `${PROGRESS_PREFIX}${artworkId}:d${difficulty}:${technique}`;
   }
 
   loadPreferences(): UserPreferences {
@@ -123,10 +138,14 @@ export class StorageService {
           typeof parsed.lastArtworkId === 'string' && parsed.lastArtworkId.length > 0
             ? parsed.lastArtworkId
             : DEFAULT_PREFERENCES.lastArtworkId,
-        lastMode:
-          typeof parsed.lastMode === 'string' && VALID_MODES.has(parsed.lastMode)
-            ? (parsed.lastMode as GameMode)
-            : DEFAULT_PREFERENCES.lastMode,
+        lastTechnique:
+          typeof parsed.lastTechnique === 'string' && VALID_TECHNIQUES.has(parsed.lastTechnique)
+            ? (parsed.lastTechnique as PaintingTechnique)
+            : DEFAULT_PREFERENCES.lastTechnique,
+        lastDifficulty:
+          typeof parsed.lastDifficulty === 'number' && VALID_DIFFICULTIES.has(parsed.lastDifficulty)
+            ? (parsed.lastDifficulty as DifficultyLevel)
+            : DEFAULT_PREFERENCES.lastDifficulty,
         lastAtmosphere:
           typeof parsed.lastAtmosphere === 'string' && VALID_ATMOSPHERES.has(parsed.lastAtmosphere)
             ? (parsed.lastAtmosphere as AtmosphereId)
@@ -143,37 +162,75 @@ export class StorageService {
 
   loadUnlocks(): UnlockData {
     const raw = safeGet(this.storage, UNLOCKS_KEY);
-    if (!raw) return { ...DEFAULT_UNLOCKS, completedArtworkIds: [], flujoBest: {} };
+    if (!raw) {
+      return {
+        ...DEFAULT_UNLOCKS,
+        completedArtworkIds: [],
+        completedDifficulties: {},
+        completedTechniques: {},
+      };
+    }
     try {
-      const parsed = JSON.parse(raw) as Partial<UnlockData>;
+      const parsed = JSON.parse(raw) as {
+        version?: number;
+        completedArtworkIds?: unknown;
+        completedDifficulties?: unknown;
+        completedTechniques?: unknown;
+        sunHoursUnlocked?: unknown;
+        previewUnlocked?: unknown;
+      };
+
       const completedArtworkIds = Array.isArray(parsed.completedArtworkIds)
         ? parsed.completedArtworkIds.filter((x): x is string => typeof x === 'string')
         : [];
-      const flujoBest: Record<string, FlujoBestRecord> = {};
-      if (parsed.flujoBest && typeof parsed.flujoBest === 'object') {
-        for (const [key, val] of Object.entries(parsed.flujoBest)) {
-          if (
-            val &&
-            typeof val === 'object' &&
-            typeof val.peakStreak === 'number' &&
-            typeof val.precisionPct === 'number'
-          ) {
-            flujoBest[key] = {
-              peakStreak: Math.max(0, Math.round(val.peakStreak)),
-              precisionPct: Math.max(0, Math.min(100, Math.round(val.precisionPct))),
-            };
-          }
+
+      const completedDifficulties: Record<string, DifficultyLevel[]> = {};
+      if (parsed.completedDifficulties && typeof parsed.completedDifficulties === 'object') {
+        for (const [id, list] of Object.entries(parsed.completedDifficulties)) {
+          if (!Array.isArray(list)) continue;
+          const valid = list.filter(
+            (n): n is DifficultyLevel => typeof n === 'number' && VALID_DIFFICULTIES.has(n),
+          );
+          if (valid.length > 0) completedDifficulties[id] = [...new Set(valid)].sort((a, b) => a - b);
         }
       }
+
+      const completedTechniques: Record<string, PaintingTechnique[]> = {};
+      if (parsed.completedTechniques && typeof parsed.completedTechniques === 'object') {
+        for (const [id, list] of Object.entries(parsed.completedTechniques)) {
+          if (!Array.isArray(list)) continue;
+          const valid = list.filter(
+            (t): t is PaintingTechnique => typeof t === 'string' && VALID_TECHNIQUES.has(t),
+          );
+          if (valid.length > 0) completedTechniques[id] = [...new Set(valid)];
+        }
+      }
+
+      // Migración automática v1 -> v2: conservar obras ya completadas como Nv. 2 · Acuarela.
+      for (const artId of completedArtworkIds) {
+        if (!completedDifficulties[artId] || completedDifficulties[artId]!.length === 0) {
+          completedDifficulties[artId] = [2];
+        }
+        if (!completedTechniques[artId] || completedTechniques[artId]!.length === 0) {
+          completedTechniques[artId] = ['watercolor'];
+        }
+      }
+
       return {
-        version: 1,
-        completedArtworkIds,
+        version: 2,
+        completedArtworkIds: [...new Set(completedArtworkIds)],
+        completedDifficulties,
+        completedTechniques,
         sunHoursUnlocked: Boolean(parsed.sunHoursUnlocked),
         previewUnlocked: Boolean(parsed.previewUnlocked),
-        flujoBest,
       };
     } catch {
-      return { ...DEFAULT_UNLOCKS, completedArtworkIds: [], flujoBest: {} };
+      return {
+        ...DEFAULT_UNLOCKS,
+        completedArtworkIds: [],
+        completedDifficulties: {},
+        completedTechniques: {},
+      };
     }
   }
 
@@ -181,20 +238,28 @@ export class StorageService {
     safeSet(this.storage, UNLOCKS_KEY, JSON.stringify(unlocks));
   }
 
-  loadProgress(artworkId: string, mode: GameMode): SavedProgress | null {
-    const raw = safeGet(this.storage, this.progressKey(artworkId, mode));
+  loadProgress(
+    artworkId: string,
+    difficulty: DifficultyLevel,
+    technique: PaintingTechnique,
+  ): SavedProgress | null {
+    const raw = safeGet(this.storage, this.progressKey(artworkId, difficulty, technique));
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw) as Partial<SavedProgress>;
-      if (parsed.version !== 2 || !Array.isArray(parsed.strokes)) return null;
+      if (parsed.version !== 3 || !Array.isArray(parsed.strokes)) return null;
       const strokes = parsed.strokes.filter(isValidStroke);
       return {
-        version: 2,
+        version: 3,
         artworkId: typeof parsed.artworkId === 'string' ? parsed.artworkId : artworkId,
-        mode:
-          typeof parsed.mode === 'string' && VALID_MODES.has(parsed.mode)
-            ? (parsed.mode as GameMode)
-            : mode,
+        difficulty:
+          typeof parsed.difficulty === 'number' && VALID_DIFFICULTIES.has(parsed.difficulty)
+            ? (parsed.difficulty as DifficultyLevel)
+            : difficulty,
+        technique:
+          typeof parsed.technique === 'string' && VALID_TECHNIQUES.has(parsed.technique)
+            ? (parsed.technique as PaintingTechnique)
+            : technique,
         strokes,
         activeNumberId:
           typeof parsed.activeNumberId === 'number' && parsed.activeNumberId >= 1
@@ -209,10 +274,14 @@ export class StorageService {
   }
 
   saveProgress(progress: SavedProgress): void {
-    safeSet(this.storage, this.progressKey(progress.artworkId, progress.mode), JSON.stringify(progress));
+    safeSet(
+      this.storage,
+      this.progressKey(progress.artworkId, progress.difficulty, progress.technique),
+      JSON.stringify(progress),
+    );
   }
 
-  scheduleSaveProgress(progress: SavedProgress, delayMs = 320): void {
+  scheduleSaveProgress(progress: SavedProgress, delayMs = 300): void {
     if (typeof window === 'undefined') {
       this.saveProgress(progress);
       return;
@@ -233,8 +302,12 @@ export class StorageService {
     }
   }
 
-  clearProgress(artworkId: string, mode: GameMode): void {
+  clearProgress(
+    artworkId: string,
+    difficulty: DifficultyLevel,
+    technique: PaintingTechnique,
+  ): void {
     this.cancelPendingSave();
-    safeRemove(this.storage, this.progressKey(artworkId, mode));
+    safeRemove(this.storage, this.progressKey(artworkId, difficulty, technique));
   }
 }

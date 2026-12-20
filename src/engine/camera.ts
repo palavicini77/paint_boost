@@ -15,7 +15,8 @@ export class Camera2D {
   private viewportH = 720;
   private fitZoom = 600;
   private minZoom = 240;
-  private maxZoom = 4200;
+  private maxRelativeZoomValue = 9.0;
+  private maxZoom = 5400;
 
   private current: CameraState = { x: 0.5, y: 0.5, zoom: 600 };
   private target: CameraState = { x: 0.5, y: 0.5, zoom: 600 };
@@ -41,6 +42,17 @@ export class Camera2D {
     return this.fitZoom > 0 ? this.current.zoom / this.fitZoom : 1;
   }
 
+  get maxRelativeZoom(): number {
+    return this.maxRelativeZoomValue;
+  }
+
+  setMaxRelativeZoom(val: number): void {
+    this.maxRelativeZoomValue = Math.max(4, val);
+    this.maxZoom = this.fitZoom * this.maxRelativeZoomValue;
+    this.target.zoom = clamp(this.target.zoom, this.minZoom, this.maxZoom);
+    this.current.zoom = clamp(this.current.zoom, this.minZoom, this.maxZoom);
+  }
+
   get baseFitZoom(): number {
     return this.fitZoom;
   }
@@ -56,7 +68,7 @@ export class Camera2D {
     const heightForW = usableW / this.artworkAspect;
     this.fitZoom = Math.max(180, Math.min(usableH, heightForW));
     this.minZoom = this.fitZoom * 0.65;
-    this.maxZoom = this.fitZoom * 6.0;
+    this.maxZoom = this.fitZoom * this.maxRelativeZoomValue;
 
     if (snapIfFirst || prevFit <= 0) {
       this.reframe(true);

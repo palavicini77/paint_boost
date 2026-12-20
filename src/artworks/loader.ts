@@ -1,10 +1,16 @@
-import type { ArtworkColorDef, BuiltArtwork, RegionRuntimeMeta } from '../core/types';
+import type {
+  ArtworkColorDef,
+  BuiltArtwork,
+  DifficultyLevel,
+  RegionRuntimeMeta,
+} from '../core/types';
 
 interface RawArtworkJson {
   readonly id: string;
   readonly title: string;
   readonly category: string;
   readonly styleLabel: string;
+  readonly difficulty?: DifficultyLevel;
   readonly width: number;
   readonly height: number;
   readonly palette: ReadonlyArray<ArtworkColorDef>;
@@ -53,24 +59,28 @@ function extractIdBuffers(
 }
 
 /**
- * Carga una obra realista desde `public/artworks/<id>/`:
- * - artwork.json (paleta rica + regiones con Polo de Inaccesibilidad)
- * - art.jpg (pintura original revelada al pintar)
- * - id-map.png (mapa sin pérdida de IDs de región)
- * - lines.png (contornos suaves en blanco sobre alfa)
+ * Carga una obra realista compartiendo `art.jpg` entre dificultades:
+ * - `./artworks/<id>/art.jpg`
+ * - `./artworks/<id>/d<difficulty>/{artwork.json, id-map.png, lines.png}`
  */
-export async function loadArtworkFromPublic(artworkId: string): Promise<BuiltArtwork> {
-  const base = `./artworks/${artworkId}`;
-  const jsonRes = await fetch(`${base}/artwork.json`);
+export async function loadArtworkFromPublic(
+  artworkId: string,
+  difficulty: DifficultyLevel,
+): Promise<BuiltArtwork> {
+  const rootBase = `./artworks/${artworkId}`;
+  const levelBase = `${rootBase}/d${difficulty}`;
+  const jsonRes = await fetch(`${levelBase}/artwork.json`);
   if (!jsonRes.ok) {
-    throw new Error(`No se encontró metadata para la obra "${artworkId}" (${jsonRes.status}).`);
+    throw new Error(
+      `No se encontró metadata para la obra "${artworkId}" (Nv. ${difficulty}, ${jsonRes.status}).`,
+    );
   }
   const meta = (await jsonRes.json()) as RawArtworkJson;
 
   const [artImage, idImage, linesImage] = await Promise.all([
-    loadImageElement(`${base}/art.jpg`),
-    loadImageElement(`${base}/id-map.png`),
-    loadImageElement(`${base}/lines.png`),
+    loadImageElement(`${rootBase}/art.jpg`),
+    loadImageElement(`${levelBase}/id-map.png`),
+    loadImageElement(`${levelBase}/lines.png`),
   ]);
 
   const { idBuffer, idTextureData } = extractIdBuffers(idImage, meta.width, meta.height);
@@ -84,6 +94,7 @@ export async function loadArtworkFromPublic(artworkId: string): Promise<BuiltArt
     title: meta.title,
     category: meta.category,
     styleLabel: meta.styleLabel,
+    difficulty: meta.difficulty ?? difficulty,
     width: meta.width,
     height: meta.height,
     aspectRatio: meta.width / meta.height,

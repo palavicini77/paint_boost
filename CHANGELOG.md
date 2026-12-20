@@ -4,6 +4,22 @@ Todos los cambios notables de **Paint Boost** se documentarán en este archivo.
 
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto seguirá [Semantic Versioning](https://semver.org/lang/es/) a partir de su primera versión jugable.
 
+## [0.5.0] — Técnicas de Pintura (4+2), 5 Niveles de Dificultad y Panel de Logros
+
+### Added
+- **6 técnicas de pintura reales en GPU + audio procedural** (`src/materials/techniques.ts`, `src/materials/shaders.ts`, `src/audio/soundEngine.ts`):
+  - Base: **Acuarela sobre algodón**, **Óleo con espátula (*Impasto*)**, **Vitral / Mosaico** y **Tinta y Oro (*Kintsugi*)**.
+  - Desbloqueables por escena (al completar las 4 base): **Pastel sobre Negro** y **Puntillismo**.
+- **5 niveles de dificultad pre-generados** para las 6 obras (**30 paquetes `d1..d5`** compartiendo `art.jpg` y `thumb.jpg`):
+  - Nv. 1 *Sereno* (16 tonos / 210 div.), Nv. 2 *Clásico* (26 / 430), Nv. 3 *Detallado* (38 / 880), Nv. 4 *Maestro* (52 / 1.550) y Nv. 5 *Experto* (66 / 2.500).
+- **Panel de Logros interactivo** integrado en la Galería (`src/ui/gallery.ts`) con resumen global, agrupación por temática, 5 estrellas de dificultad y 6 sellos de técnica clicables por obra.
+- **Ergonomía para niveles altos:** cuadrícula de bloques adaptativa (`3×2`, `4×3`, `5×4`), zoom máximo adaptativo (hasta `18×` en Nv. 5), líneas guía más finas en Nv. 4–5 y botón/atajo `N` (*Siguiente color pendiente en vista*).
+
+### Changed
+- **Textura de estado GPU 2D (`2048×12`)** ampliando la capacidad del motor de 2.047 a **8.191 regiones**.
+- **Persistencia automática `v3`** (`paint_boost:v3:progress:<obra>:d<nivel>:<técnica>`) con migración automática de obras `v1` ya completadas a `Nv. 2 · Acuarela`.
+- Reemplazados los antiguos modos *Atelier / Flujo / Bruma* por **Técnicas de Pintura** independientes (**Opción A**); eliminado `src/modes/flujoMode.ts` y pase de overlay obsoleto.
+
 ## [0.4.0] — Hito 4: Colección Multi-temática y Lanzamiento de Fase 1
 
 ### Added

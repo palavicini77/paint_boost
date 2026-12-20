@@ -1,6 +1,5 @@
 import type { SoundEngine } from '../audio/soundEngine';
 import type { PaintState } from '../core/state';
-import type { FlujoMode } from '../modes/flujoMode';
 import type { Camera2D } from './camera';
 import type { RegionIdMap } from './idMap';
 import type { NumbersOverlay } from './numbersOverlay';
@@ -13,7 +12,7 @@ interface ActivePointer {
 export interface PainterCallbacks {
   readonly onToggleMute: () => void;
   readonly onTriggerCompass: () => void;
-  readonly onToggleResonance: () => void;
+  readonly onNextVisibleColor: () => void;
   readonly onReframe: () => void;
   readonly onEyedropperPick: (numberId: number) => void;
   readonly isOverlayOpen?: () => boolean;
@@ -38,7 +37,6 @@ export class PaintController {
   private idMap: RegionIdMap;
   private readonly overlay: NumbersOverlay;
   private readonly sound: SoundEngine;
-  private flujo: FlujoMode;
   private readonly callbacks: PainterCallbacks;
 
   private pointerUvValue: [number, number] = [0.5, 0.5];
@@ -60,7 +58,6 @@ export class PaintController {
     idMap: RegionIdMap,
     overlay: NumbersOverlay,
     sound: SoundEngine,
-    flujo: FlujoMode,
     callbacks: PainterCallbacks,
   ) {
     this.target = target;
@@ -69,16 +66,14 @@ export class PaintController {
     this.idMap = idMap;
     this.overlay = overlay;
     this.sound = sound;
-    this.flujo = flujo;
     this.callbacks = callbacks;
 
     this.bindEvents();
   }
 
-  setContext(state: PaintState, idMap: RegionIdMap, flujo: FlujoMode): void {
+  setContext(state: PaintState, idMap: RegionIdMap): void {
     this.state = state;
     this.idMap = idMap;
-    this.flujo = flujo;
     this.clearPendingTouchPaint();
     this.activeGesture = 'none';
     this.lastPaintPoint = null;
@@ -151,30 +146,22 @@ export class PaintController {
 
     if (hit.regionId > 0) {
       const painted = this.state.paintRegion(hit.regionId, hit.sampleU, hit.sampleV, nowMs);
-      if (isClick) {
+      if (isClick && !painted) {
         const meta = this.state.artwork.regionById.get(hit.regionId);
-        const alreadyPainted = !painted && this.state.isRegionPainted(hit.regionId);
-        if (!alreadyPainted) {
-          const matched = painted || meta?.numberId === this.state.activeNumberId;
-          this.flujo.recordAttempt(matched);
-          // Micro-aviso fugaz si se toca una celda sin pintar de otro número.
-          if (!matched && meta) {
-            this.overlay.addWrongNumberHint(
-              x,
-              y,
-              meta.numberId,
-              this.getColorHex(meta.numberId),
-              nowMs,
-            );
-          }
+        const alreadyPainted = this.state.isRegionPainted(hit.regionId);
+        if (!alreadyPainted && meta && meta.numberId !== this.state.activeNumberId) {
+          this.overlay.addWrongNumberHint(
+            x,
+            y,
+            meta.numberId,
+            this.getColorHex(meta.numberId),
+            nowMs,
+          );
         }
       }
       return painted;
     }
 
-    if (isClick) {
-      this.flujo.recordAttempt(false);
-    }
     return false;
   }
 
@@ -246,10 +233,6 @@ export class PaintController {
         this.activeGesture = 'boxZoom';
         this.boxStartPoint = { x: pt.x, y: pt.y };
         this.overlay.setSelectionBox({ x: pt.x, y: pt.y, w: 0, h: 0 });
-      } else if (this.flujo.isResonanceArmed) {
-        const nowMs = performance.now();
-        this.flujo.triggerResonanceAt(uv.u, uv.v, nowMs);
-        this.activeGesture = 'none';
       } else {
         this.activeGesture = 'paint';
         if (event.pointerType === 'touch') {
@@ -452,8 +435,8 @@ export class PaintController {
         return;
       }
 
-      if (key === 'q') {
-        this.callbacks.onToggleResonance();
+      if (key === 'n') {
+        this.callbacks.onNextVisibleColor();
         return;
       }
 

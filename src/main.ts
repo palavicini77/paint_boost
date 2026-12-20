@@ -4,7 +4,12 @@ import { ARTWORK_CATALOG, getArtworkSummary } from './artworks/catalog';
 import { SoundEngine } from './audio/soundEngine';
 import { PaintState } from './core/state';
 import { StorageService } from './core/storage';
-import type { AtmosphereId, GameMode, UserPreferences } from './core/types';
+import type {
+  AtmosphereId,
+  DifficultyLevel,
+  PaintingTechnique,
+  UserPreferences,
+} from './core/types';
 import { AmbientOverlay } from './engine/ambientOverlay';
 import { Camera2D } from './engine/camera';
 import { CompassGuide } from './engine/compass';
@@ -13,8 +18,13 @@ import { NumbersOverlay } from './engine/numbersOverlay';
 import { PaintController } from './engine/painter';
 import { WebGL2PaintRenderer } from './engine/renderer';
 import { TimelapseController } from './engine/timelapse';
+import { getDifficulty } from './materials/difficulties';
+import {
+  getTechnique,
+  hasUnlockedBonusTechniques,
+  isTechniqueUnlocked,
+} from './materials/techniques';
 import { AtelierMode } from './modes/atelierMode';
-import { FlujoMode } from './modes/flujoMode';
 import { GalleryOverlay } from './ui/gallery';
 import { HudController } from './ui/hud';
 import { OnboardingRibbon } from './ui/onboarding';
@@ -71,10 +81,13 @@ async function bootstrap(): Promise<void> {
   let prefs = storage.loadPreferences();
   let unlocks = storage.loadUnlocks();
 
-  // Validar que la obra guardada exista en el catálogo actual.
   const initialSummary = getArtworkSummary(prefs.lastArtworkId);
   if (initialSummary.id !== prefs.lastArtworkId) {
     prefs = { ...prefs, lastArtworkId: initialSummary.id };
+  }
+
+  if (!isTechniqueUnlocked(prefs.lastArtworkId, prefs.lastTechnique, unlocks)) {
+    prefs = { ...prefs, lastTechnique: 'watercolor' };
   }
 
   const canUseAtmosphere = (atm: AtmosphereId): boolean =>
@@ -95,18 +108,23 @@ async function bootstrap(): Promise<void> {
 
   const createStateFor = async (
     artworkId: string,
-    mode: GameMode,
+    difficulty: DifficultyLevel,
+    technique: PaintingTechnique,
   ): Promise<{ state: PaintState; idMap: RegionIdMap }> => {
     const summary = getArtworkSummary(artworkId);
-    const artwork = await summary.load();
+    const artwork = await summary.load(difficulty);
+    const safeTech = isTechniqueUnlocked(artwork.id, technique, unlocks)
+      ? technique
+      : 'watercolor';
+
     const state = new PaintState(artwork, {
-      mode,
+      technique: safeTech,
       atmosphere: prefs.lastAtmosphere,
       reducedMotionOverride: prefs.reducedMotionOverride,
       highContrastNumbers: prefs.highContrastNumbers,
     });
 
-    const saved = storage.loadProgress(artwork.id, mode);
+    const saved = storage.loadProgress(artwork.id, difficulty, safeTech);
     if (saved && saved.strokes.length > 0) {
       state.restoreFromStrokes(saved.strokes, saved.activeNumberId);
       if (state.isAmbientAwake('sea')) {
@@ -118,13 +136,17 @@ async function bootstrap(): Promise<void> {
     return { state, idMap };
   };
 
-  const initial = await createStateFor(prefs.lastArtworkId, prefs.lastMode);
+  const initial = await createStateFor(
+    prefs.lastArtworkId,
+    prefs.lastDifficulty,
+    prefs.lastTechnique,
+  );
   let state = initial.state;
   let idMap = initial.idMap;
   const camera = new Camera2D(state.artwork.aspectRatio);
+  camera.setMaxRelativeZoom(getDifficulty(state.artwork.difficulty).maxRelativeZoom);
   const renderer = new WebGL2PaintRenderer(glCanvas, state.artwork);
   let atelier = new AtelierMode(state);
-  let flujo = new FlujoMode(state, sound);
   let timelapse = new TimelapseController(state, camera);
   let stateUnsubs: Array<() => void> = [];
 
@@ -133,9 +155,10 @@ async function bootstrap(): Promise<void> {
 
   const saveCurrentProgress = (immediate = false): void => {
     const snapshot = {
-      version: 2 as const,
+      version: 3 as const,
       artworkId: state.artwork.id,
-      mode: state.gameMode,
+      difficulty: state.artwork.difficulty,
+      technique: state.technique,
       strokes: state.strokes,
       activeNumberId: state.activeNumberId,
       completed: state.isCompleted,
@@ -156,7 +179,7 @@ async function bootstrap(): Promise<void> {
     for (const unsub of stateUnsubs) unsub();
     stateUnsubs = [
       targetState.events.on('regionPainted', ({ materialId, areaNorm }) => {
-        sound.playMaterialPaint(materialId, areaNorm);
+        sound.playTechniquePaint(targetState.technique, materialId, areaNorm);
         onboarding.sync(targetState, prefs.onboardingDismissed);
         saveCurrentProgress(false);
       }),
@@ -173,32 +196,46 @@ async function bootstrap(): Promise<void> {
         sound.playArtworkComplete();
         saveCurrentProgress(true);
 
-        const completedSet = new Set(unlocks.completedArtworkIds);
-        completedSet.add(targetState.artwork.id);
-        const flujoBest = { ...unlocks.flujoBest };
-        if (targetState.gameMode === 'flujo') {
-          const metrics = flujo.metrics;
-          const prev = flujoBest[targetState.artwork.id];
-          if (!prev || metrics.peakStreak > prev.peakStreak || metrics.precisionPct > prev.precisionPct) {
-            flujoBest[targetState.artwork.id] = {
-              peakStreak: Math.max(prev?.peakStreak ?? 0, metrics.peakStreak),
-              precisionPct: Math.max(prev?.precisionPct ?? 0, metrics.precisionPct),
-            };
-          }
-        }
-        const firstUnlock = !unlocks.sunHoursUnlocked;
+        const artId = targetState.artwork.id;
+        const hadBonusBefore = hasUnlockedBonusTechniques(artId, unlocks);
+        const firstSunUnlock = !unlocks.sunHoursUnlocked;
+
+        const completedArtSet = new Set(unlocks.completedArtworkIds);
+        completedArtSet.add(artId);
+
+        const completedDifficulties = { ...unlocks.completedDifficulties };
+        const diffSet = new Set<DifficultyLevel>(completedDifficulties[artId] ?? []);
+        diffSet.add(targetState.artwork.difficulty);
+        completedDifficulties[artId] = [...diffSet].sort((a, b) => a - b);
+
+        const completedTechniques = { ...unlocks.completedTechniques };
+        const techSet = new Set<PaintingTechnique>(completedTechniques[artId] ?? []);
+        techSet.add(targetState.technique);
+        completedTechniques[artId] = [...techSet];
+
         unlocks = {
-          version: 1,
-          completedArtworkIds: [...completedSet],
+          version: 2,
+          completedArtworkIds: [...completedArtSet],
+          completedDifficulties,
+          completedTechniques,
           sunHoursUnlocked: true,
           previewUnlocked: unlocks.previewUnlocked,
-          flujoBest,
         };
         storage.saveUnlocks(unlocks);
         hud.updateUnlocks(unlocks);
         gallery.syncUnlocks(unlocks, state.atmosphere);
-        if (firstUnlock) {
-          hud.showToast('Desbloqueaste Horas del Sol');
+
+        const unlockedBonusNow = !hadBonusBefore && hasUnlockedBonusTechniques(artId, unlocks);
+        if (unlockedBonusNow) {
+          hud.showToast(
+            `¡Desbloqueaste Pastel Negro y Puntillismo en "${targetState.artwork.title}"!`,
+          );
+        } else if (firstSunUnlock) {
+          hud.showToast('¡Desbloqueaste Horas del Sol y tu primera estrella!');
+        } else {
+          hud.showToast(
+            `★ Nv. ${targetState.artwork.difficulty} y ${getTechnique(targetState.technique).shortName} registrados en Logros`,
+          );
         }
 
         window.setTimeout(() => {
@@ -212,7 +249,11 @@ async function bootstrap(): Promise<void> {
         compass.clear();
         overlay.clearTrail();
         sound.setSeaAmbientActive(false);
-        storage.clearProgress(targetState.artwork.id, targetState.gameMode);
+        storage.clearProgress(
+          targetState.artwork.id,
+          targetState.artwork.difficulty,
+          targetState.technique,
+        );
         onboarding.sync(targetState, prefs.onboardingDismissed);
       }),
     ];
@@ -250,9 +291,16 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const toggleResonance = (): void => {
+  const nextVisibleColor = (): void => {
     sound.unlock();
-    flujo.toggleArmResonance();
+    const rect = state.focusRect ?? camera.getVisibleArtworkRect();
+    const next = state.findNextVisibleUnpaintedNumber(rect, state.activeNumberId);
+    if (next !== null) {
+      state.setActiveNumber(next);
+      state.setToolMode('paint');
+    } else {
+      hud.showToast('No quedan colores pendientes');
+    }
   };
 
   const reframeAll = (): void => {
@@ -276,26 +324,33 @@ async function bootstrap(): Promise<void> {
     idMap,
     overlay,
     sound,
-    flujo,
     {
       onToggleMute: toggleMute,
       onTriggerCompass: triggerCompass,
-      onToggleResonance: toggleResonance,
+      onNextVisibleColor: nextVisibleColor,
       onReframe: reframeAll,
       onEyedropperPick: handleEyedropperPick,
-      isOverlayOpen: () => gallery.isOpen,
+      isOverlayOpen: () => gallery?.isOpen ?? false,
     },
   );
 
   let switchToken = 0;
-  const switchSession = async (artworkId: string, mode: GameMode): Promise<void> => {
+  const switchSession = async (
+    artworkId: string,
+    difficulty: DifficultyLevel,
+    technique: PaintingTechnique,
+  ): Promise<void> => {
     const token = ++switchToken;
     loadingOverlay.hidden = false;
     saveCurrentProgress(true);
     storage.cancelPendingSave();
 
+    const safeTech = isTechniqueUnlocked(artworkId, technique, unlocks)
+      ? technique
+      : 'watercolor';
+
     try {
-      const next = await createStateFor(artworkId, mode);
+      const next = await createStateFor(artworkId, difficulty, safeTech);
       if (token !== switchToken) {
         next.state.dispose();
         return;
@@ -303,22 +358,25 @@ async function bootstrap(): Promise<void> {
 
       timelapse.stop();
       compass.clear();
-      flujo.dispose();
       atelier.dispose();
       state.dispose();
       overlay.clearTrail();
       sound.setSeaAmbientActive(false);
 
-      updatePreferences({ lastArtworkId: artworkId, lastMode: mode });
+      updatePreferences({
+        lastArtworkId: artworkId,
+        lastDifficulty: difficulty,
+        lastTechnique: safeTech,
+      });
 
       state = next.state;
       idMap = next.idMap;
       renderer.loadArtwork(state.artwork);
+      camera.setMaxRelativeZoom(getDifficulty(state.artwork.difficulty).maxRelativeZoom);
       camera.setArtworkAspect(state.artwork.aspectRatio);
       atelier = new AtelierMode(state);
-      flujo = new FlujoMode(state, sound);
       timelapse = new TimelapseController(state, camera);
-      controller.setContext(state, idMap, flujo);
+      controller.setContext(state, idMap);
       wireState(state);
       hud.attachState(state);
       hud.updateUnlocks(unlocks);
@@ -354,9 +412,15 @@ async function bootstrap(): Promise<void> {
   });
 
   gallery = new GalleryOverlay(hudRoot, ARTWORK_CATALOG, storage, {
-    onSelectSession: (artworkId, mode) => {
-      if (artworkId === state.artwork.id && mode === state.gameMode) return;
-      void switchSession(artworkId, mode);
+    onSelectSession: (artworkId, difficulty, technique) => {
+      if (
+        artworkId === state.artwork.id &&
+        difficulty === state.artwork.difficulty &&
+        technique === state.technique
+      ) {
+        return;
+      }
+      void switchSession(artworkId, difficulty, technique);
     },
     onSelectAtmosphere: selectAtmosphere,
     onUnlockPreviewAtmospheres: unlockPreviewAtmospheres,
@@ -370,20 +434,31 @@ async function bootstrap(): Promise<void> {
 
   hud = new HudController(hudRoot, glCanvas, ARTWORK_CATALOG, state, camera, unlocks, {
     onOpenGallery: () => {
-      gallery.open(state, unlocks);
+      gallery.open(state, unlocks, 'gallery');
+    },
+    onOpenAchievements: () => {
+      gallery.open(state, unlocks, 'achievements');
     },
     onSelectArtwork: (artworkId) => {
-      void switchSession(artworkId, state.gameMode);
+      void switchSession(artworkId, state.artwork.difficulty, state.technique);
     },
-    onSelectMode: (mode) => {
-      if (mode === state.gameMode) return;
-      void switchSession(state.artwork.id, mode);
+    onSelectDifficulty: (difficulty) => {
+      if (difficulty === state.artwork.difficulty) return;
+      void switchSession(state.artwork.id, difficulty, state.technique);
+    },
+    onSelectTechnique: (technique) => {
+      if (technique === state.technique) return;
+      if (!isTechniqueUnlocked(state.artwork.id, technique, unlocks)) {
+        hud.showToast('Completa las 4 técnicas base en esta obra para desbloquearla');
+        return;
+      }
+      void switchSession(state.artwork.id, state.artwork.difficulty, technique);
     },
     onSelectAtmosphere: selectAtmosphere,
     onUnlockPreviewAtmospheres: unlockPreviewAtmospheres,
     onToggleMute: toggleMute,
     onTriggerCompass: triggerCompass,
-    onToggleResonance: toggleResonance,
+    onNextVisibleColor: nextVisibleColor,
     onReframe: reframeAll,
     onReplayTimelapse: () => {
       timelapse.start(performance.now());
@@ -394,7 +469,10 @@ async function bootstrap(): Promise<void> {
     onExportPostcard: async () => {
       const nowMs = performance.now();
       const blob = await renderer.exportPostcardBlob(state, (nowMs - startMs) / 1000, nowMs);
-      downloadBlob(blob, `${state.artwork.id}-${state.atmosphere}-postal.png`);
+      downloadBlob(
+        blob,
+        `${state.artwork.id}-nv${state.artwork.difficulty}-${state.technique}-${state.atmosphere}-postal.png`,
+      );
     },
     onResetArtwork: () => {
       state.reset();
@@ -425,18 +503,14 @@ async function bootstrap(): Promise<void> {
   const frame = (nowMs: number): void => {
     const rawDtSec = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
     lastMs = nowMs;
-
-    flujo.update(rawDtSec, nowMs);
-    const timeScale = flujo.getTimeScale(nowMs);
-    simTimeSec += rawDtSec * timeScale;
+    simTimeSec += rawDtSec;
 
     timelapse.update(nowMs);
     camera.update(rawDtSec, state.reducedMotion);
 
-    const ripple = flujo.getRippleState(nowMs);
-    renderer.render(state, camera, controller.pointerUv, simTimeSec, nowMs, ripple);
+    renderer.render(state, camera, controller.pointerUv, simTimeSec, nowMs);
     ambient.render(state, camera, controller.pointerNorm, simTimeSec);
-    overlay.render(state, camera, compass, controller.pointerUv, nowMs);
+    overlay.render(state, camera, compass, nowMs);
     hud.updateViewportIndicator(camera.getVisibleArtworkRect());
 
     window.requestAnimationFrame(frame);
@@ -447,7 +521,6 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('beforeunload', () => {
     saveCurrentProgress(true);
     timelapse.stop();
-    flujo.dispose();
     atelier.dispose();
     state.dispose();
     sound.dispose();

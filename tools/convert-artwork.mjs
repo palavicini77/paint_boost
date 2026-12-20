@@ -30,7 +30,7 @@ const artworkId = args.id ?? path.basename(outDir ?? 'artwork');
 const title = args.title ?? artworkId;
 const category = args.category ?? 'Paisajes reales · Mediterráneo';
 const styleLabel = args.style ?? 'Acuarela realista';
-const numColors = Math.max(8, Math.min(48, Number(args.colors ?? 26)));
+const numColors = Math.max(8, Math.min(80, Number(args.colors ?? 26)));
 const targetW = Number(args.width ?? 1200);
 const targetH = Number(args.height ?? 800);
 const minArea = Number(args.minArea ?? 420);
@@ -38,10 +38,13 @@ const maxRegions = Number(args.maxRegions ?? 440);
 const minInscribedRadius = Number(args.minRadius ?? 5.5);
 
 const thumbOnly = args['thumb-only'] === 'true';
+const allDifficulties = args['all-difficulties'] === 'true';
 
-if (thumbOnly) {
+if (thumbOnly || allDifficulties) {
   if (!outDir) {
-    console.error('Uso: node tools/convert-artwork.mjs --thumb-only --out <dir> [--id <id>]');
+    console.error(
+      'Uso: node tools/convert-artwork.mjs --thumb-only|--all-difficulties --out <dir> [--id <id>]',
+    );
     process.exit(1);
   }
 } else if (!inputPath || !outDir) {
@@ -785,11 +788,211 @@ function writeThumbnail(srcImg, targetDir) {
   return Math.round(fs.statSync(thumbPath).size / 1024);
 }
 
+const DIFFICULTY_PRESETS = [
+  { level: 1, name: 'Sereno', colors: 16, minArea: 780, maxRegions: 210, minRadius: 7.5 },
+  { level: 2, name: 'Clásico', colors: 26, minArea: 420, maxRegions: 430, minRadius: 5.5 },
+  { level: 3, name: 'Detallado', colors: 38, minArea: 210, maxRegions: 880, minRadius: 4.0 },
+  { level: 4, name: 'Maestro', colors: 52, minArea: 115, maxRegions: 1550, minRadius: 3.0 },
+  { level: 5, name: 'Experto', colors: 66, minArea: 68, maxRegions: 2500, minRadius: 2.3 },
+];
+
+function generateDifficultyBundle(smoothed, width, height, targetDir, meta, cfg) {
+  fs.mkdirSync(targetDir, { recursive: true });
+  const { clusterMap, palette } = runKMeansLab(smoothed, width, height, cfg.colors, 18);
+  const cc = labelConnectedComponents(clusterMap, width, height);
+
+  const merged = mergeSmallAndThinRegions(
+    cc.labels,
+    cc.compColor,
+    palette,
+    width,
+    height,
+    cfg.minArea,
+    cfg.minRadius,
+    cfg.maxRegions,
+  );
+  const { labels, compColor, regionCount } = merged;
+  if (regionCount >= 8192) {
+    throw new Error(`Demasiadas regiones (${regionCount}); límite de textura es 8191.`);
+  }
+
+  const finalStats = buildStatsAndAdjacency(labels, width, height, regionCount);
+  const pixelCount = width * height;
+  const regions = [];
+  const radii = [];
+
+  for (let id = 1; id <= regionCount; id++) {
+    const areaPx = finalStats.area[id];
+    if (areaPx === 0) continue;
+
+    const colorIdx = compColor[id];
+    const colorDef = palette[colorIdx];
+    const pole = computeRegionPole(
+      labels,
+      width,
+      height,
+      id,
+      finalStats.minX[id],
+      finalStats.minY[id],
+      finalStats.maxX[id],
+      finalStats.maxY[id],
+    );
+    radii.push(pole.inscribedRadiusPx);
+
+    regions.push({
+      id,
+      numberId: colorDef.numberId,
+      materialId: colorDef.materialId,
+      materialIndex: colorDef.materialIndex,
+      areaPx,
+      areaNorm: Number((areaPx / pixelCount).toFixed(6)),
+      bbox: {
+        minU: Number((finalStats.minX[id] / width).toFixed(5)),
+        minV: Number((finalStats.minY[id] / height).toFixed(5)),
+        maxU: Number(((finalStats.maxX[id] + 1) / width).toFixed(5)),
+        maxV: Number(((finalStats.maxY[id] + 1) / height).toFixed(5)),
+      },
+      labelU: Number(((pole.bestX + 0.5) / width).toFixed(5)),
+      labelV: Number(((pole.bestY + 0.5) / height).toFixed(5)),
+      inscribedRadiusPx: Number(pole.inscribedRadiusPx.toFixed(2)),
+      baseRgb: colorDef.rgb,
+      fillDurationMs: colorDef.fillDurationMs,
+    });
+  }
+
+  // Write lossless id-map.png (R = id low, G = id high, B = materialIndex, A = 255).
+  const idPng = new PNG({ width, height });
+  for (let i = 0; i < pixelCount; i++) {
+    const id = labels[i];
+    const matIdx = palette[compColor[id]].materialIndex;
+    const off = i * 4;
+    idPng.data[off] = id & 255;
+    idPng.data[off + 1] = (id >> 8) & 255;
+    idPng.data[off + 2] = matIdx;
+    idPng.data[off + 3] = 255;
+  }
+  fs.writeFileSync(path.join(targetDir, 'id-map.png'), PNG.sync.write(idPng));
+
+  // Write soft anti-aliased white-on-alpha lines.png (finer lines on high difficulty).
+  const neighborAlpha = cfg.level >= 4 ? 0.32 : 0.55;
+  const maxAlpha = cfg.level >= 4 ? 215 : 235;
+  const edgeRaw = new Float32Array(pixelCount);
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const id = labels[row + x];
+      let diff = false;
+      if (x + 1 < width && labels[row + x + 1] !== id) diff = true;
+      else if (y + 1 < height && labels[row + width + x] !== id) diff = true;
+      if (diff) {
+        edgeRaw[row + x] = 1.0;
+        if (x + 1 < width) edgeRaw[row + x + 1] = Math.max(edgeRaw[row + x + 1], neighborAlpha);
+        if (y + 1 < height) edgeRaw[row + width + x] = Math.max(edgeRaw[row + width + x], neighborAlpha);
+      }
+    }
+  }
+  const linesPng = new PNG({ width, height });
+  for (let i = 0; i < pixelCount; i++) {
+    const off = i * 4;
+    linesPng.data[off] = 255;
+    linesPng.data[off + 1] = 255;
+    linesPng.data[off + 2] = 255;
+    linesPng.data[off + 3] = Math.round(Math.min(1, edgeRaw[i]) * maxAlpha);
+  }
+  fs.writeFileSync(path.join(targetDir, 'lines.png'), PNG.sync.write(linesPng));
+
+  // Write artwork.json (strip internal lab field from palette).
+  const artworkJson = {
+    id: meta.id,
+    title: meta.title,
+    category: meta.category,
+    styleLabel: meta.styleLabel,
+    difficulty: cfg.level,
+    width,
+    height,
+    palette: palette.map(({ lab: _lab, ...rest }) => rest),
+    regions,
+  };
+  fs.writeFileSync(path.join(targetDir, 'artwork.json'), JSON.stringify(artworkJson));
+
+  radii.sort((a, b) => a - b);
+  const minR = radii[0] ?? 0;
+  const medR = radii[Math.floor(radii.length / 2)] ?? 0;
+  const idMapKB = Math.round(fs.statSync(path.join(targetDir, 'id-map.png')).size / 1024);
+  const linesKB = Math.round(fs.statSync(path.join(targetDir, 'lines.png')).size / 1024);
+  const jsonKB = Math.round(fs.statSync(path.join(targetDir, 'artwork.json')).size / 1024);
+
+  return {
+    colors: palette.length,
+    regions: regions.length,
+    initialComponents: cc.count,
+    minAreaPx: Math.min(...regions.map((r) => r.areaPx)),
+    minInscribedRadiusPx: Number(minR.toFixed(2)),
+    medianInscribedRadiusPx: Number(medR.toFixed(2)),
+    idMapKB,
+    linesKB,
+    jsonKB,
+    totalKB: idMapKB + linesKB + jsonKB,
+  };
+}
+
 if (thumbOnly) {
   const artPath = path.join(outDir, 'art.jpg');
   const existingArt = loadImage(artPath);
   const thumbKB = writeThumbnail(existingArt, outDir);
   console.log(JSON.stringify({ id: artworkId, thumbKB }, null, 2));
+  process.exit(0);
+}
+
+if (allDifficulties) {
+  const t0 = Date.now();
+  const artPath = path.join(outDir, 'art.jpg');
+  const existingArt = loadImage(artPath);
+  let meta = { id: artworkId, title, category, styleLabel };
+  const rootJsonPath = path.join(outDir, 'artwork.json');
+  const d2JsonPath = path.join(outDir, 'd2', 'artwork.json');
+  const metaSrcPath = fs.existsSync(rootJsonPath)
+    ? rootJsonPath
+    : fs.existsSync(d2JsonPath)
+      ? d2JsonPath
+      : null;
+  if (metaSrcPath) {
+    const existingMeta = JSON.parse(fs.readFileSync(metaSrcPath, 'utf8'));
+    meta = {
+      id: existingMeta.id ?? artworkId,
+      title: existingMeta.title ?? title,
+      category: existingMeta.category ?? category,
+      styleLabel: existingMeta.styleLabel ?? styleLabel,
+    };
+  }
+
+  let smoothed = bilateralSmooth(existingArt.data, existingArt.width, existingArt.height, 2, 32);
+  smoothed = bilateralSmooth(smoothed, existingArt.width, existingArt.height, 2, 26);
+
+  const levels = {};
+  for (const cfg of DIFFICULTY_PRESETS) {
+    const levelDir = path.join(outDir, `d${cfg.level}`);
+    levels[cfg.level] = generateDifficultyBundle(
+      smoothed,
+      existingArt.width,
+      existingArt.height,
+      levelDir,
+      meta,
+      cfg,
+    );
+  }
+
+  console.log(
+    JSON.stringify(
+      {
+        id: meta.id,
+        elapsedMs: Date.now() - t0,
+        levels,
+      },
+      null,
+      2,
+    ),
+  );
   process.exit(0);
 }
 
@@ -809,145 +1012,34 @@ const thumbKB = writeThumbnail(resized, outDir);
 let smoothed = bilateralSmooth(resized.data, targetW, targetH, 2, 32);
 smoothed = bilateralSmooth(smoothed, targetW, targetH, 2, 26);
 
-const { clusterMap, palette } = runKMeansLab(smoothed, targetW, targetH, numColors, 18);
-const cc = labelConnectedComponents(clusterMap, targetW, targetH);
-console.log(`  Componentes iniciales: ${cc.count}, colores: ${palette.length}`);
-
-const merged = mergeSmallAndThinRegions(
-  cc.labels,
-  cc.compColor,
-  palette,
+const stats = generateDifficultyBundle(
+  smoothed,
   targetW,
   targetH,
-  minArea,
-  minInscribedRadius,
-  maxRegions,
+  outDir,
+  { id: artworkId, title, category, styleLabel },
+  {
+    level: Number(args.difficulty ?? 2),
+    colors: numColors,
+    minArea,
+    maxRegions,
+    minRadius: minInscribedRadius,
+  },
 );
-const { labels, compColor, regionCount } = merged;
-if (regionCount >= 2048) {
-  throw new Error(`Demasiadas regiones (${regionCount}); límite de textura es 2047.`);
-}
-
-const finalStats = buildStatsAndAdjacency(labels, targetW, targetH, regionCount);
-const pixelCount = targetW * targetH;
-
-const regions = [];
-const radii = [];
-
-for (let id = 1; id <= regionCount; id++) {
-  const areaPx = finalStats.area[id];
-  if (areaPx === 0) continue;
-
-  const colorIdx = compColor[id];
-  const colorDef = palette[colorIdx];
-  const pole = computeRegionPole(
-    labels,
-    targetW,
-    targetH,
-    id,
-    finalStats.minX[id],
-    finalStats.minY[id],
-    finalStats.maxX[id],
-    finalStats.maxY[id],
-  );
-  radii.push(pole.inscribedRadiusPx);
-
-  regions.push({
-    id,
-    numberId: colorDef.numberId,
-    materialId: colorDef.materialId,
-    materialIndex: colorDef.materialIndex,
-    areaPx,
-    areaNorm: Number((areaPx / pixelCount).toFixed(6)),
-    bbox: {
-      minU: Number((finalStats.minX[id] / targetW).toFixed(5)),
-      minV: Number((finalStats.minY[id] / targetH).toFixed(5)),
-      maxU: Number(((finalStats.maxX[id] + 1) / targetW).toFixed(5)),
-      maxV: Number(((finalStats.maxY[id] + 1) / targetH).toFixed(5)),
-    },
-    labelU: Number(((pole.bestX + 0.5) / targetW).toFixed(5)),
-    labelV: Number(((pole.bestY + 0.5) / targetH).toFixed(5)),
-    inscribedRadiusPx: Number(pole.inscribedRadiusPx.toFixed(2)),
-    baseRgb: colorDef.rgb,
-    fillDurationMs: colorDef.fillDurationMs,
-  });
-}
-
-// Write lossless id-map.png (R = id low, G = id high, B = materialIndex, A = 255).
-const idPng = new PNG({ width: targetW, height: targetH });
-for (let i = 0; i < pixelCount; i++) {
-  const id = labels[i];
-  const matIdx = palette[compColor[id]].materialIndex;
-  const off = i * 4;
-  idPng.data[off] = id & 255;
-  idPng.data[off + 1] = (id >> 8) & 255;
-  idPng.data[off + 2] = matIdx;
-  idPng.data[off + 3] = 255;
-}
-fs.writeFileSync(path.join(outDir, 'id-map.png'), PNG.sync.write(idPng));
-
-// Write soft anti-aliased white-on-alpha lines.png (tinted dynamically in WebGL2).
-const edgeRaw = new Float32Array(pixelCount);
-for (let y = 0; y < targetH; y++) {
-  const row = y * targetW;
-  for (let x = 0; x < targetW; x++) {
-    const id = labels[row + x];
-    let diff = false;
-    if (x + 1 < targetW && labels[row + x + 1] !== id) diff = true;
-    else if (y + 1 < targetH && labels[row + targetW + x] !== id) diff = true;
-    if (diff) {
-      edgeRaw[row + x] = 1.0;
-      if (x + 1 < targetW) edgeRaw[row + x + 1] = Math.max(edgeRaw[row + x + 1], 0.55);
-      if (y + 1 < targetH) edgeRaw[row + targetW + x] = Math.max(edgeRaw[row + targetW + x], 0.55);
-    }
-  }
-}
-const linesPng = new PNG({ width: targetW, height: targetH });
-for (let i = 0; i < pixelCount; i++) {
-  const off = i * 4;
-  linesPng.data[off] = 255;
-  linesPng.data[off + 1] = 255;
-  linesPng.data[off + 2] = 255;
-  linesPng.data[off + 3] = Math.round(Math.min(1, edgeRaw[i]) * 235);
-}
-fs.writeFileSync(path.join(outDir, 'lines.png'), PNG.sync.write(linesPng));
-
-// Write artwork.json (strip internal lab field from palette).
-const artworkJson = {
-  id: artworkId,
-  title,
-  category,
-  styleLabel,
-  width: targetW,
-  height: targetH,
-  palette: palette.map(({ lab: _lab, ...rest }) => rest),
-  regions,
-};
-fs.writeFileSync(path.join(outDir, 'artwork.json'), JSON.stringify(artworkJson));
-
-radii.sort((a, b) => a - b);
-const minR = radii[0] ?? 0;
-const medR = radii[Math.floor(radii.length / 2)] ?? 0;
-const minAreaActual = Math.min(...regions.map((r) => r.areaPx));
-const sizes = {
-  artKB: Math.round(fs.statSync(path.join(outDir, 'art.jpg')).size / 1024),
-  thumbKB,
-  idMapKB: Math.round(fs.statSync(path.join(outDir, 'id-map.png')).size / 1024),
-  linesKB: Math.round(fs.statSync(path.join(outDir, 'lines.png')).size / 1024),
-  jsonKB: Math.round(fs.statSync(path.join(outDir, 'artwork.json')).size / 1024),
-};
 
 console.log(
   JSON.stringify(
     {
       id: artworkId,
       elapsedMs: Date.now() - t0,
-      colors: palette.length,
-      regions: regions.length,
-      minAreaPx: minAreaActual,
-      minInscribedRadiusPx: Number(minR.toFixed(2)),
-      medianInscribedRadiusPx: Number(medR.toFixed(2)),
-      sizes,
+      ...stats,
+      sizes: {
+        artKB: Math.round(fs.statSync(path.join(outDir, 'art.jpg')).size / 1024),
+        thumbKB,
+        idMapKB: stats.idMapKB,
+        linesKB: stats.linesKB,
+        jsonKB: stats.jsonKB,
+      },
     },
     null,
     2,

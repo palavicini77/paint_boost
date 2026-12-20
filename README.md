@@ -31,15 +31,32 @@ Obras incluidas en la colección de lanzamiento (**Fase 1 — 6 obras**):
 - **Arquitectura**
   - **Puente al Atardecer** *(Óleo con espátula · 26 tonos · 420 regiones)*.
 
-## Modos de juego
+## Técnicas de pintura y 5 niveles de dificultad
 
-| Modo | Fase | Enfoque | Descripción |
-| --- | --- | --- | --- |
-| **Atelier** | Fase 1 | Principal · Zen por capas | Pinta el paisaje en 5 capítulos de profundidad sin reloj ni presión. |
-| **Flujo** | Fase 1 | Variante · Zen-Arcade | Todas las capas activas, barra de *Armonía*, audio adaptativo y *Gota de Resonancia* en cámara lenta. |
-| **Bruma** | Fase 1 | Variante · Misterio 2D | El lienzo parte cubierto por neblina luminosa que se despeja alrededor de tu pincel. |
-| **Horas del Sol** | Fase 1 | Variante · Desbloqueable | Re-ilumina obras completadas: *Mediodía en el Egeo*, *Atardecer Terracota*, *Noche de Faroles* y *Alba Pastel*. |
-| **Diorama Blanco** | Fase 2 | Futuro · 3D | Maqueta arquitectónica blanca mediterránea que se revela lanzando los mismos pigmentos. |
+En lugar de modos separados por reglas abstractas, cada una de las 6 obras puede pintarse con **6 técnicas pictóricas reales en GPU + audio procedural** (progreso independiente por `(obra, dificultad, técnica)`):
+
+| Técnica | Tipo | Acabado visual y sonoro |
+| --- | --- | --- |
+| **Acuarela sobre algodón** | Base | Pigmento translúcido, expansión húmeda y bordes concentrados sobre papel rugoso. |
+| **Óleo con espátula (*Impasto*)** | Base | Relieve 3D simulado por *bump-mapping*, surcos de pincel y brillo aceitoso reactivo al cursor. |
+| **Vitral / Mosaico** | Base | Teselas de vidrio translúcido con bisel brillante, refracción sutil y juntas metálicas de plomo. |
+| **Tinta y Oro (*Kintsugi*)** | Base | Papel *washi* cálido y uniones selladas con pan de oro brillante. |
+| **Pastel sobre Negro** | Desbloqueable *(4/4 base)* | Lienzo negro carbón con tiza aterciopelada de colores vibrantes. |
+| **Puntillismo** | Desbloqueable *(4/4 base)* | Trama neo-impresionista de micro-puntos de pigmento puro. |
+
+Además, cada escena cuenta con **5 niveles de dificultad** pre-generados que comparten la misma imagen base (`art.jpg`) con segmentaciones crecientes:
+
+| Nivel | Nombre | Tonos | Divisiones | Bloques guía |
+| :---: | :--- | :---: | :---: | :---: |
+| **1** | **Sereno** | 16 | 210 | 3×2 |
+| **2** | **Clásico** | 26 | 430 | 3×2 |
+| **3** | **Detallado** | 38 | 880 | 4×3 |
+| **4** | **Maestro** | 52 | 1.550 | 4×3 |
+| **5** | **Experto** | 66 | 2.500 | 5×4 |
+
+- **Panel de Logros:** accesible desde la barra superior (`★ X/30`) y como pestaña dentro de la Galería. Agrupa por temática las **5 estrellas de dificultad** y los **6 sellos de técnica** de cada obra.
+- **Guardado automático:** todo el avance se guarda automáticamente en `localStorage` (`paint_boost:v3:progress:*`), con migración automática de obras completadas previamente.
+- **Horas del Sol:** 4 atmósferas (*Mediodía*, *Atardecer*, *Noche*, *Alba*) aplicables sobre cualquier técnica y reflejadas en la postal PNG exportada.
 
 ## Stack tecnológico planeado
 
@@ -81,8 +98,8 @@ Para activar el sitio público en `https://palavicini77.github.io/paint_boost/`:
 
 ## Estado actual
 
-- **Hito actual:** **Hito 4 — Colección Multi-temática y Lanzamiento de Fase 1** completado.
-- **Colección y galería:** 6 obras realistas en 3 categorías (*Paisajes reales*, *Paisajes ficticios* y *Arquitectura*), miniaturas optimizadas (`thumb.jpg` de 36–58 KB) y **Galería del Atelier** con filtros, progreso guardado por modo y selector de *Horas del Sol*.
-- **Onboarding y ergonomía:** cinta discreta de 1 línea que se oculta automáticamente al pintar 3 regiones, protección táctil contra pinceladas accidentales al iniciar pellizco de 2 dedos, guardia `MAX_TEXTURE_SIZE` en WebGL2 y paleta lateral *slim* adaptable a móvil.
+- **Hito actual:** **Hito 4.5 — Técnicas de Pintura (4+2), 5 Dificultades y Panel de Logros** completado y desplegado en GitHub Pages (`https://palavicini77.github.io/paint_boost/`).
+- **Motor y datos:** textura de estado GPU 2D (`2048×12`, hasta 8.191 regiones), **30 paquetes de dificultad** (`6 obras × 5 niveles`), 6 shaders de técnicas con audio procedural dedicado, zoom máximo adaptativo (hasta `18×` en Nv. 5), cuadrículas sugeridas adaptativas (`3×2`, `4×3`, `5×4`) y botón/atajo `N` (*Siguiente color visible*).
+- **Persistencia y logros:** guardado automático en `localStorage` (`v3`) por `(obra, dificultad, técnica)` y medallero por temática con estrellas y desbloqueo de las 2 técnicas secretas por escena.
 - **Verificación y publicación:** script `npm.cmd run verify` (`tools/verify-catalog.mjs`), smoke test sobre `vite preview` y despliegue automatizado en GitHub Pages.
 - **Próximo paso:** `Hito 5 — Fase 2: Modo "Diorama Blanco" (3D)` con Three.js diferido.

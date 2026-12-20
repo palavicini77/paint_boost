@@ -27,6 +27,7 @@ uniform vec2 uPointerUv;
 uniform float uTime;
 uniform float uReducedMotion;
 uniform float uExportMode;
+uniform int uTechnique; // 0: watercolor, 1: impasto, 2: stained_glass, 3: kintsugi, 4: chalk_dark, 5: pointillism
 
 // Horas del Sol
 uniform vec3 uDeskColor;
@@ -35,19 +36,21 @@ uniform vec3 uLineColor;
 uniform vec3 uAtmTint;
 uniform vec4 uAtmParams; // [tintStrength, saturation, brightness, goldEmissive]
 
-// Bruma
-uniform float uBrumaActive;
-uniform float uBrumaRadius;
-
 uniform sampler2D uArtTex;
 uniform sampler2D uIdMap;
 uniform sampler2D uLinesTex;
-uniform sampler2D uRegionState;
+uniform sampler2D uRegionState; // 2048 x 12 (4 filas por campo, hasta 8.191 regiones)
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
   p += dot(p, p + 45.32);
   return fract(p.x * p.y);
+}
+
+vec2 hash22(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
 }
 
 float valueNoise(vec2 p) {
@@ -72,6 +75,11 @@ float fbm(vec2 p) {
   return value;
 }
 
+float sampleLuma(vec2 uv) {
+  vec3 c = texture(uArtTex, clamp(uv, 0.0, 1.0)).rgb;
+  return dot(c, vec3(0.299, 0.587, 0.114));
+}
+
 vec2 screenToArtworkUv(vec2 screenUv) {
   vec2 screenPx = screenUv * uViewport;
   vec2 centeredPx = screenPx - uViewport * 0.5;
@@ -90,7 +98,6 @@ vec3 applyAtmosphere(vec3 color, int matType, float ambientAwake) {
   vec3 graded = mix(vec3(luma), color, sat);
   graded = mix(graded, graded * uAtmTint, tintStrength) * bright;
 
-  // En Noche de Faroles / Atardecer, los tonos dorados y cálidos luminosos resplandecen.
   if (matType == 7 && goldEmissive > 0.01) {
     float pulse = (1.0 - uReducedMotion) * 0.08 * sin(uTime * 2.4);
     float boost = 0.45 + ambientAwake * 0.35;
@@ -101,48 +108,141 @@ vec3 applyAtmosphere(vec3 color, int matType, float ambientAwake) {
   return graded;
 }
 
-vec3 enhancePaintedMaterial(vec3 artColor, int matType, vec2 uv, float paperGrain, float ambientAwake) {
+vec3 boostSaturation(vec3 c, float amount) {
+  float l = dot(c, vec3(0.299, 0.587, 0.114));
+  return clamp(mix(vec3(l), c, amount), 0.0, 1.0);
+}
+
+vec3 applyTechniqueFinish(
+  vec3 artColor,
+  int regionId,
+  int matType,
+  vec2 uv,
+  float paperGrain,
+  float lineAlpha,
+  float ambientAwake
+) {
   vec2 lightVec = uPointerUv - uv;
   float pointerDist = length(lightVec);
-  float softSpec = exp(-pointerDist * pointerDist * 14.0);
+  float softSpec = exp(-pointerDist * pointerDist * 12.0);
   float alive = ambientAwake * (1.0 - uReducedMotion);
 
-  vec3 col = artColor;
-
-  if (matType == 2) {
-    // Acuarela/agua: sutil centelleo especular y frescura cuando la escena despierta.
-    float shimmer = alive * pow(max(0.0, sin(uv.x * 78.0 - uTime * 1.8 + uv.y * 24.0)), 16.0) * 0.09;
-    col += vec3(0.88, 0.96, 1.0) * shimmer;
-  } else if (matType == 4) {
-    // Cerámica/esmalte: reflejo satinado suave al mover el cursor.
-    col += vec3(0.88, 0.96, 1.0) * (softSpec * 0.14);
-  } else if (matType == 7) {
-    // Dorados/luces solares: brillo anisotrópico cálido.
-    float glintBand = sin((uv.x * 16.0 - uv.y * 10.0) + (uPointerUv.x - uPointerUv.y) * 5.0);
-    float glint = pow(max(0.0, glintBand * 0.5 + 0.5), 7.0) * 0.12;
-    col += vec3(1.0, 0.94, 0.72) * (glint + softSpec * 0.16);
-  } else if (matType == 3) {
-    // Óleo/terracota: ligerísima luz rasante al cursor.
-    col += vec3(1.0, 0.92, 0.82) * (softSpec * 0.05);
+  if (uTechnique == 0) {
+    // 0: Acuarela sobre papel de algodón rugoso
+    vec3 col = boostSaturation(artColor, 1.03);
+    float wash = fbm(uv * 16.0 + float(regionId) * 0.13);
+    col = mix(col * 0.96, col * 1.04, wash);
+    // Acumulación de pigmento húmedo cerca del borde de la celda.
+    float edgePigment = smoothstep(0.05, 0.65, lineAlpha);
+    col *= mix(1.0, 0.89, edgePigment * 0.72);
+    if (matType == 2) {
+      float shimmer = alive * pow(max(0.0, sin(uv.x * 78.0 - uTime * 1.8 + uv.y * 24.0)), 16.0) * 0.08;
+      col += vec3(0.88, 0.96, 1.0) * shimmer;
+    }
+    return col * mix(0.955, 1.035, paperGrain);
   }
 
-  // Integración muy sutil con la textura del papel artesanal para que parezca obra real en papel.
-  return col * mix(0.965, 1.025, paperGrain);
+  if (uTechnique == 1) {
+    // 1: Óleo con espátula (Impasto con relieve 3D simulado)
+    float angle = hash21(vec2(float(regionId) * 1.7, 3.1)) * 3.14159;
+    vec2 dir = vec2(cos(angle), sin(angle));
+    vec2 ortho = vec2(-dir.y, dir.x);
+    vec2 ridgeUv = vec2(dot(uv, dir) * 58.0, dot(uv, ortho) * 320.0);
+    float strokeRidge = valueNoise(ridgeUv + float(regionId) * 0.41);
+
+    float eps = 0.0018;
+    float lx = sampleLuma(uv + vec2(eps, 0.0)) - sampleLuma(uv - vec2(eps, 0.0));
+    float ly = sampleLuma(uv + vec2(0.0, eps)) - sampleLuma(uv - vec2(0.0, eps));
+    vec3 normal = normalize(vec3(-lx * 5.2 - (strokeRidge - 0.5) * 0.36, -ly * 5.2, 1.0));
+    vec3 lightDir = normalize(vec3(lightVec.x * 1.8 + 0.35, lightVec.y * 1.8 - 0.45, 0.85));
+    vec3 halfVec = normalize(lightDir + vec3(0.0, 0.0, 1.0));
+
+    float diff = clamp(dot(normal, lightDir), 0.0, 1.0);
+    float spec = pow(clamp(dot(normal, halfVec), 0.0, 1.0), 26.0);
+    float canvasWeave =
+      sin(uv.x * 620.0 * uArtworkAspect) * sin(uv.y * 620.0) * 0.018;
+
+    vec3 col = boostSaturation(artColor, 1.18) * (0.86 + diff * 0.25 + canvasWeave);
+    col += vec3(1.0, 0.96, 0.88) * (spec * 0.28 + softSpec * 0.05);
+    return col;
+  }
+
+  if (uTechnique == 2) {
+    // 2: Vitral / Mosaico de vidrio translúcido con bisel
+    vec2 refractUv = uv + (lightVec * 0.004) + (vec2(hash21(vec2(float(regionId), 2.0)), hash21(vec2(float(regionId), 9.0))) - 0.5) * 0.005;
+    vec3 glassRaw = texture(uArtTex, clamp(refractUv, 0.0, 1.0)).rgb;
+    vec3 col = boostSaturation(glassRaw, 1.24) * 1.08;
+
+    // Gradiente de luz interna y bisel brillante en bordes de cada tesela.
+    float bevel = smoothstep(0.02, 0.55, lineAlpha);
+    float innerWave = valueNoise(uv * 32.0 + float(regionId) * 0.77);
+    col *= mix(0.92, 1.16, innerWave * 0.65 + softSpec * 0.35);
+    float glintBand = sin((uv.x * 12.0 - uv.y * 8.0) + (uPointerUv.x - uPointerUv.y) * 6.0);
+    float glint = pow(max(0.0, glintBand * 0.5 + 0.5), 10.0) * 0.14;
+    col += vec3(0.94, 0.98, 1.0) * (glint + bevel * 0.12);
+    return col;
+  }
+
+  if (uTechnique == 3) {
+    // 3: Tinta y Oro (Kintsugi sobre papel washi cálido)
+    float luma = dot(artColor, vec3(0.299, 0.587, 0.114));
+    vec3 inkTone = mix(vec3(0.11, 0.10, 0.09), artColor * vec3(1.04, 0.99, 0.90), smoothstep(0.06, 0.85, luma));
+    vec3 col = mix(inkTone, boostSaturation(artColor, 0.88) * vec3(1.02, 0.98, 0.91), 0.52);
+    float washi = valueNoise(uv * vec2(180.0, 480.0)) * 0.5 + valueNoise(uv * vec2(440.0, 120.0)) * 0.5;
+    col *= mix(0.94, 1.05, washi);
+    // Sutil halo cálido junto a las vetas de oro.
+    float goldProximity = smoothstep(0.05, 0.8, lineAlpha);
+    col += vec3(0.95, 0.76, 0.32) * (goldProximity * 0.12);
+    return col;
+  }
+
+  if (uTechnique == 4) {
+    // 4: Pastel sobre pizarra negra carbón
+    vec3 darkPaper = vec3(0.085, 0.09, 0.11);
+    float chalkPore = valueNoise(uv * vec2(480.0, 340.0) * vec2(uArtworkAspect, 1.0));
+    float tooth = smoothstep(0.22, 0.84, chalkPore * 0.72 + paperGrain * 0.28);
+    vec3 chalkColor = boostSaturation(artColor, 1.28) * 1.12;
+    return mix(darkPaper, chalkColor, mix(0.68, 1.0, tooth));
+  }
+
+  // 5: Puntillismo (Seurat neo-impresionista)
+  float dotScale = 190.0;
+  vec2 scaled = vec2(uv.x * dotScale * uArtworkAspect, uv.y * dotScale);
+  vec2 cell = floor(scaled);
+  vec2 local = fract(scaled) - 0.5;
+  vec2 jitter = (hash22(cell) - 0.5) * 0.36;
+  float d = length(local - jitter);
+  vec2 sampleUv = (cell + 0.5 + jitter * 0.5) / vec2(dotScale * uArtworkAspect, dotScale);
+  vec3 dotColor = texture(uArtTex, clamp(sampleUv, 0.0, 1.0)).rgb;
+  // Ligera vibración cromática entre puntos adyacentes.
+  float hueShift = (hash21(cell + 17.3) - 0.5) * 0.16;
+  dotColor = boostSaturation(dotColor + vec3(hueShift, -hueShift * 0.4, -hueShift * 0.6), 1.26);
+  float dotRadius = 0.40 + hash21(cell + 5.1) * 0.12;
+  float dotMask = 1.0 - smoothstep(dotRadius - 0.12, dotRadius + 0.06, d);
+  vec3 baseCream = mix(uPaperColor, artColor * 1.04, 0.42);
+  return mix(baseCream, dotColor, dotMask * 0.92) * mix(0.97, 1.02, paperGrain);
 }
 
 void main() {
   vec2 uv = screenToArtworkUv(vScreenUv);
+  bool isDarkCanvas = (uTechnique == 4);
+
+  vec3 effectiveDesk = isDarkCanvas ? vec3(0.065, 0.072, 0.095) : uDeskColor;
+  vec3 effectivePaper = isDarkCanvas ? vec3(0.10, 0.108, 0.132) : uPaperColor;
+  if (uTechnique == 3 && !isDarkCanvas) {
+    effectivePaper = mix(uPaperColor, vec3(0.955, 0.915, 0.825), 0.35);
+  }
 
   // Escritorio editorial exterior con sombra proyectada de la lámina.
   if (uExportMode < 0.5) {
     float deskGrain = valueNoise(vScreenUv * uViewport * 0.22);
     vec2 vignetteVec = vScreenUv - 0.5;
     float vignette = dot(vignetteVec, vignetteVec) * 0.48;
-    vec3 deskColor = uDeskColor * (1.0 - vignette * 0.22) + (deskGrain - 0.5) * 0.014;
+    vec3 deskColor = effectiveDesk * (1.0 - vignette * 0.22) + (deskGrain - 0.5) * 0.014;
 
     vec2 shadowUv = uv - vec2(0.008, 0.014);
     vec2 outsideDist = max(max(-shadowUv, shadowUv - 1.0), 0.0);
-    float shadowMask = exp(-length(outsideDist) * 48.0) * 0.28;
+    float shadowMask = exp(-length(outsideDist) * 48.0) * (isDarkCanvas ? 0.45 : 0.28);
 
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
       fragColor = vec4(clamp(deskColor * (1.0 - shadowMask), 0.0, 1.0), 1.0);
@@ -155,17 +255,9 @@ void main() {
   float paperFine = valueNoise(clampedUv * vec2(420.0, 260.0));
   float paperFiber = valueNoise(vec2(clampedUv.x * 160.0, clampedUv.y * 540.0));
   float paperGrain = paperFine * 0.6 + paperFiber * 0.4;
-  vec3 paperColor = uPaperColor
-    + (paperMacro - 0.5) * 0.022
-    + (paperGrain - 0.5) * 0.024;
-
-  // Visibilidad del aura en modo Bruma.
-  float auraReveal = 1.0;
-  if (uBrumaActive > 0.5) {
-    vec2 diff = (clampedUv - uPointerUv) * vec2(uArtworkAspect, 1.0);
-    float dist = length(diff);
-    auraReveal = 1.0 - smoothstep(uBrumaRadius * 0.45, uBrumaRadius * 1.25, dist);
-  }
+  vec3 paperColor = effectivePaper
+    + (paperMacro - 0.5) * (isDarkCanvas ? 0.018 : 0.022)
+    + (paperGrain - 0.5) * (isDarkCanvas ? 0.026 : 0.024);
 
   // Lectura O(1) del ID-Map exacto sin pérdida.
   ivec2 idSize = textureSize(uIdMap, 0);
@@ -176,14 +268,18 @@ void main() {
                + int(floor(idSample.g * 255.0 + 0.5)) * 256;
   int matType = clamp(int(floor(idSample.b * 255.0 + 0.5)), 0, 7);
 
+  float lineAlpha = texture(uLinesTex, clampedUv).a;
   vec3 canvasColor = paperColor;
   float paintCoverage = 0.0;
   float isPaintedRegion = 0.0;
 
   if (regionId > 0) {
-    vec4 state0 = texelFetch(uRegionState, ivec2(regionId, 0), 0);
-    vec4 state1 = texelFetch(uRegionState, ivec2(regionId, 1), 0);
-    vec4 state2 = texelFetch(uRegionState, ivec2(regionId, 2), 0);
+    // Textura 2D empaquetada (2048 x 12) para soportar hasta 8.191 regiones.
+    int stX = regionId & 2047;
+    int stRow = regionId >> 11;
+    vec4 state0 = texelFetch(uRegionState, ivec2(stX, stRow), 0);
+    vec4 state1 = texelFetch(uRegionState, ivec2(stX, 4 + stRow), 0);
+    vec4 state2 = texelFetch(uRegionState, ivec2(stX, 8 + stRow), 0);
 
     float progress = state0.r;
     vec2 originUv = state0.gb;
@@ -193,48 +289,67 @@ void main() {
     float flashWave = state2.g;
     float ambientAwake = state2.b;
 
-    // Tramado diagonal editorial nítido para identificar al instante el número seleccionado,
-    // incluso en regiones muy pequeñas antes de hacer zoom.
+    // Tramado diagonal editorial nítido para el color seleccionado.
     if (progress <= 0.0001 && isHighlighted > 0.5) {
       float pulse = uReducedMotion > 0.5 ? 0.6 : (0.5 + 0.5 * sin(uTime * 3.0));
       float stripePhase = fract((gl_FragCoord.x + gl_FragCoord.y) / 9.0);
       float stripe = smoothstep(0.32, 0.45, stripePhase) * (1.0 - smoothstep(0.62, 0.75, stripePhase));
-      float brumaMult = uBrumaActive > 0.5 ? mix(0.08, 1.0, auraReveal) : 1.0;
 
-      // Garantizar buen contraste incluso cuando el color seleccionado es muy claro (ej. cal blanca).
       float colorLuma = dot(baseColor, vec3(0.299, 0.587, 0.114));
-      vec3 hatchInk = colorLuma > 0.78
-        ? vec3(0.18, 0.42, 0.62)
-        : applyAtmosphere(baseColor, matType, ambientAwake);
+      vec3 hatchInk;
+      if (isDarkCanvas) {
+        hatchInk = colorLuma < 0.28
+          ? vec3(0.86, 0.72, 0.98)
+          : mix(baseColor, vec3(1.0), 0.24);
+      } else {
+        hatchInk = colorLuma > 0.78
+          ? vec3(0.18, 0.42, 0.62)
+          : applyAtmosphere(baseColor, matType, ambientAwake);
+      }
 
-      float fillStrength = (0.14 + pulse * 0.08) * brumaMult;
-      float stripeStrength = (0.28 + pulse * 0.12) * brumaMult;
+      float fillStrength = (isDarkCanvas ? 0.22 : 0.14) + pulse * 0.08;
+      float stripeStrength = (isDarkCanvas ? 0.36 : 0.28) + pulse * 0.12;
       canvasColor = mix(paperColor, hatchInk, fillStrength + stripe * stripeStrength);
     }
 
     if (progress > 0.0001) {
       isPaintedRegion = 1.0;
-      float organicNoise = fbm(clampedUv * 26.0 + float(regionId) * 0.73);
+      float noiseScale = uTechnique == 2 ? 12.0 : uTechnique == 5 ? 42.0 : 26.0;
+      float organicNoise = fbm(clampedUv * noiseScale + float(regionId) * 0.73);
       vec2 delta = (clampedUv - originUv) * vec2(uArtworkAspect, 1.0);
       float maxLen = max(maxRadius * max(uArtworkAspect, 1.0), 0.03);
       float normDist = length(delta) / maxLen;
 
-      float waveEdge = normDist + (organicNoise - 0.5) * 0.22;
+      float noiseAmp = uTechnique == 2 ? 0.04 : uTechnique == 5 ? 0.28 : 0.22;
+      float waveEdge = normDist + (organicNoise - 0.5) * noiseAmp;
       float radiusFront = mix(-0.14, 1.24, progress);
-      float feather = 0.04;
+      float feather = uTechnique == 2 ? 0.015 : 0.04;
       float mask = 1.0 - smoothstep(radiusFront - feather, radiusFront + feather, waveEdge);
       paintCoverage = mask;
 
-      // Revelado de la pintura realista original (pinceladas, luz y sombreado reales).
       vec3 artColor = texture(uArtTex, clampedUv).rgb;
-      vec3 painted = enhancePaintedMaterial(artColor, matType, clampedUv, paperGrain, ambientAwake);
+      vec3 painted = applyTechniqueFinish(
+        artColor,
+        regionId,
+        matType,
+        clampedUv,
+        paperGrain,
+        lineAlpha,
+        ambientAwake
+      );
       painted = applyAtmosphere(painted, matType, ambientAwake);
 
-      // Borde húmedo sutil en el frente de onda mientras se expande la gota.
+      // Borde húmedo / destello de expansión propio de cada técnica.
       if (progress < 0.995) {
         float wetRing = exp(-pow((waveEdge - radiusFront) / 0.05, 2.0));
-        vec3 wetTint = applyAtmosphere(baseColor * 0.85, matType, ambientAwake);
-        painted = mix(painted, wetTint, wetRing * 0.34);
+        if (uTechnique == 2) {
+          painted = mix(painted, vec3(1.0, 0.98, 0.92), wetRing * 0.65);
+        } else if (uTechnique == 3) {
+          painted = mix(painted, vec3(0.98, 0.80, 0.34), wetRing * 0.58);
+        } else {
+          vec3 wetTint = applyAtmosphere(baseColor * (isDarkCanvas ? 1.25 : 0.84), matType, ambientAwake);
+          painted = mix(painted, wetTint, wetRing * 0.34);
+        }
       }
 
       // Onda luminosa armónica al completar todas las celdas de este color.
@@ -247,131 +362,45 @@ void main() {
     }
   }
 
-  // Contornos finos anti-aliased teñidos dinámicamente según atmósfera.
-  // Se atenúan casi por completo al pintarse para mostrar el cuadro realista sin líneas invasivas.
-  float lineAlpha = texture(uLinesTex, clampedUv).a;
+  // Contornos adaptados a la técnica.
   if (lineAlpha > 0.01) {
+    vec3 lineCol = uLineColor;
     float lineStrength = mix(0.56, 0.08, paintCoverage);
-    if (uBrumaActive > 0.5 && isPaintedRegion < 0.5) {
-      lineStrength *= mix(0.08, 1.0, auraReveal);
+
+    if (uTechnique == 1) {
+      // Óleo impasto: cubre las líneas casi por completo.
+      lineStrength = mix(0.52, 0.04, paintCoverage);
+    } else if (uTechnique == 2) {
+      // Vitral: juntas metálicas oscuras de plomo permanentes.
+      lineCol = vec3(0.11, 0.12, 0.14);
+      lineStrength = mix(0.58, 0.90, paintCoverage);
+    } else if (uTechnique == 3) {
+      // Kintsugi: contornos de tinta fina que se transforman en pan de oro brillante al pintarse.
+      float goldSheen = 0.55 + 0.45 * sin(clampedUv.x * 28.0 + clampedUv.y * 19.0 + (uPointerUv.x - uPointerUv.y) * 8.0);
+      vec3 kintsugiGold = mix(vec3(0.76, 0.55, 0.18), vec3(1.0, 0.89, 0.52), goldSheen);
+      lineCol = mix(vec3(0.24, 0.21, 0.17), kintsugiGold, paintCoverage);
+      lineStrength = mix(0.46, 0.88, paintCoverage);
+    } else if (uTechnique == 4) {
+      // Pastel sobre negro: contornos plateados tenues.
+      lineCol = vec3(0.58, 0.62, 0.72);
+      lineStrength = mix(0.44, 0.06, paintCoverage);
+    } else if (uTechnique == 5) {
+      // Puntillismo: desaparecen casi por completo al florecer los puntos.
+      lineStrength = mix(0.48, 0.04, paintCoverage);
     }
-    canvasColor = mix(canvasColor, uLineColor, lineAlpha * lineStrength);
+
+    if (isPaintedRegion > 0.5 || uTechnique != 3) {
+      canvasColor = mix(canvasColor, lineCol, lineAlpha * lineStrength);
+    } else {
+      canvasColor = mix(canvasColor, lineCol, lineAlpha * lineStrength);
+    }
   }
 
   // Sombra interior muy sutil en los bordes del papel.
   float edgeDist = min(min(clampedUv.x, 1.0 - clampedUv.x), min(clampedUv.y, 1.0 - clampedUv.y));
   float borderShade = smoothstep(0.0, 0.01, edgeDist);
-  canvasColor *= mix(0.95, 1.0, borderShade);
+  canvasColor *= mix(isDarkCanvas ? 0.86 : 0.95, 1.0, borderShade);
 
   fragColor = vec4(clamp(canvasColor, 0.0, 1.0), 1.0);
-}
-`;
-
-export const OVERLAY_EFFECTS_FRAGMENT_SHADER = `#version 300 es
-precision highp float;
-
-in vec2 vScreenUv;
-out vec4 fragColor;
-
-uniform vec2 uViewport;
-uniform float uArtworkAspect;
-uniform vec3 uCamera;
-uniform vec2 uPointerUv;
-uniform float uTime;
-uniform float uReducedMotion;
-uniform vec3 uPaperColor;
-
-uniform float uBrumaActive;
-uniform float uBrumaRadius;
-
-uniform float uRippleActive;
-uniform vec2 uRippleOrigin;
-uniform float uRippleProgress;
-
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-float valueNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
-float fbm(vec2 p) {
-  float value = 0.0;
-  float amp = 0.5;
-  for (int i = 0; i < 4; i++) {
-    value += amp * valueNoise(p);
-    p *= 2.02;
-    amp *= 0.5;
-  }
-  return value;
-}
-
-vec2 screenToArtworkUv(vec2 screenUv) {
-  vec2 screenPx = screenUv * uViewport;
-  vec2 centeredPx = screenPx - uViewport * 0.5;
-  float artworkH = uCamera.z;
-  float artworkW = artworkH * uArtworkAspect;
-  return uCamera.xy + vec2(centeredPx.x / artworkW, centeredPx.y / artworkH);
-}
-
-void main() {
-  vec2 frameUv = screenToArtworkUv(vScreenUv);
-  if (frameUv.x < 0.0 || frameUv.x > 1.0 || frameUv.y < 0.0 || frameUv.y > 1.0) {
-    discard;
-  }
-
-  vec3 col = vec3(0.0);
-  float alpha = 0.0;
-
-  if (uBrumaActive > 0.5) {
-    float drift = uReducedMotion > 0.5 ? 0.0 : uTime * 0.035;
-    float mist = fbm(frameUv * vec2(4.2, 3.0) + vec2(drift, -drift * 0.5));
-    float mistDetail = fbm(frameUv * vec2(8.5, 6.2) - vec2(drift * 0.7, drift * 0.3));
-    float density = mix(0.6, 0.92, mist * 0.65 + mistDetail * 0.35);
-
-    vec2 diff = (frameUv - uPointerUv) * vec2(uArtworkAspect, 1.0);
-    float dist = length(diff);
-    float clearing = smoothstep(uBrumaRadius * 0.28, uBrumaRadius * 1.18, dist);
-    float mistAlpha = density * clearing * 0.54;
-
-    vec3 mistColor = mix(uPaperColor, vec3(0.96, 0.98, 1.0), 0.32);
-    float rim = exp(-pow((dist - uBrumaRadius * 0.72) / 0.045, 2.0)) * 0.14;
-    col = mix(mistColor, vec3(1.0, 0.97, 0.88), rim);
-    alpha = max(mistAlpha, rim * 0.45);
-  }
-
-  if (uRippleActive > 0.5) {
-    vec2 diff = (frameUv - uRippleOrigin) * vec2(uArtworkAspect, 1.0);
-    float dist = length(diff);
-    float radius = mix(0.02, 0.62, uRippleProgress);
-    float width = mix(0.038, 0.018, uRippleProgress);
-    float ring = exp(-pow((dist - radius) / width, 2.0));
-    float ring2 = exp(-pow((dist - radius * 0.72) / (width * 0.9), 2.0)) * 0.55;
-    float fade = 1.0 - uRippleProgress;
-
-    vec3 goldRing = vec3(0.98, 0.86, 0.52);
-    vec3 aegeanRing = vec3(0.32, 0.76, 0.94);
-    vec3 waveCol = mix(aegeanRing, goldRing, smoothstep(0.0, 1.0, ring));
-    float waveAlpha = (ring + ring2) * fade * 0.68;
-
-    float resAlpha = waveAlpha + alpha * (1.0 - waveAlpha);
-    if (resAlpha > 0.0001) {
-      col = (waveCol * waveAlpha + col * alpha * (1.0 - waveAlpha)) / resAlpha;
-      alpha = resAlpha;
-    }
-  }
-
-  if (alpha <= 0.004) discard;
-  fragColor = vec4(clamp(col, 0.0, 1.0), clamp(alpha, 0.0, 1.0));
 }
 `;

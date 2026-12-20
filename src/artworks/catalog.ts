@@ -15,6 +15,14 @@ export const ARTWORK_CATEGORIES: ReadonlyArray<ArtworkCategoryOption> = [
   { id: 'arquitectura', label: 'Arquitectura' },
 ];
 
+const STANDARD_LEVELS = {
+  1: { colorCount: 16, regionCount: 210 },
+  2: { colorCount: 26, regionCount: 430 },
+  3: { colorCount: 38, regionCount: 880 },
+  4: { colorCount: 52, regionCount: 1550 },
+  5: { colorCount: 66, regionCount: 2500 },
+} as const;
+
 export const ARTWORK_CATALOG: ReadonlyArray<ArtworkSummary> = [
   {
     id: 'terraza-sobre-el-egeo',
@@ -22,10 +30,9 @@ export const ARTWORK_CATALOG: ReadonlyArray<ArtworkSummary> = [
     category: 'Paisajes reales · Mediterráneo',
     categoryGroup: 'paisajes-reales',
     styleLabel: 'Acuarela y gouache',
-    colorCount: 26,
-    regionCount: 420,
     thumbUrl: './artworks/terraza-sobre-el-egeo/thumb.jpg',
-    load: () => loadArtworkFromPublic('terraza-sobre-el-egeo'),
+    levels: STANDARD_LEVELS,
+    load: (difficulty) => loadArtworkFromPublic('terraza-sobre-el-egeo', difficulty),
   },
   {
     id: 'callejon-de-amalfi',
@@ -33,10 +40,9 @@ export const ARTWORK_CATALOG: ReadonlyArray<ArtworkSummary> = [
     category: 'Paisajes reales · Mediterráneo',
     categoryGroup: 'paisajes-reales',
     styleLabel: 'Óleo impresionista',
-    colorCount: 28,
-    regionCount: 440,
     thumbUrl: './artworks/callejon-de-amalfi/thumb.jpg',
-    load: () => loadArtworkFromPublic('callejon-de-amalfi'),
+    levels: STANDARD_LEVELS,
+    load: (difficulty) => loadArtworkFromPublic('callejon-de-amalfi', difficulty),
   },
   {
     id: 'bosque-otono-kioto',
@@ -44,10 +50,9 @@ export const ARTWORK_CATALOG: ReadonlyArray<ArtworkSummary> = [
     category: 'Paisajes reales · Bosques',
     categoryGroup: 'paisajes-reales',
     styleLabel: 'Acuarela japonesa',
-    colorCount: 26,
-    regionCount: 420,
     thumbUrl: './artworks/bosque-otono-kioto/thumb.jpg',
-    load: () => loadArtworkFromPublic('bosque-otono-kioto'),
+    levels: STANDARD_LEVELS,
+    load: (difficulty) => loadArtworkFromPublic('bosque-otono-kioto', difficulty),
   },
   {
     id: 'observatorio-en-las-nubes',
@@ -55,10 +60,9 @@ export const ARTWORK_CATALOG: ReadonlyArray<ArtworkSummary> = [
     category: 'Paisajes ficticios · Fantasía',
     categoryGroup: 'paisajes-ficticios',
     styleLabel: 'Gouache pictórico',
-    colorCount: 28,
-    regionCount: 430,
     thumbUrl: './artworks/observatorio-en-las-nubes/thumb.jpg',
-    load: () => loadArtworkFromPublic('observatorio-en-las-nubes'),
+    levels: STANDARD_LEVELS,
+    load: (difficulty) => loadArtworkFromPublic('observatorio-en-las-nubes', difficulty),
   },
   {
     id: 'jardin-cristal-neon',
@@ -66,10 +70,9 @@ export const ARTWORK_CATALOG: ReadonlyArray<ArtworkSummary> = [
     category: 'Paisajes ficticios · Futurista',
     categoryGroup: 'paisajes-ficticios',
     styleLabel: 'Acrílico luminoso',
-    colorCount: 28,
-    regionCount: 440,
     thumbUrl: './artworks/jardin-cristal-neon/thumb.jpg',
-    load: () => loadArtworkFromPublic('jardin-cristal-neon'),
+    levels: STANDARD_LEVELS,
+    load: (difficulty) => loadArtworkFromPublic('jardin-cristal-neon', difficulty),
   },
   {
     id: 'puente-piedra-atardecer',
@@ -77,10 +80,9 @@ export const ARTWORK_CATALOG: ReadonlyArray<ArtworkSummary> = [
     category: 'Arquitectura · Histórica',
     categoryGroup: 'arquitectura',
     styleLabel: 'Óleo con espátula',
-    colorCount: 26,
-    regionCount: 420,
     thumbUrl: './artworks/puente-piedra-atardecer/thumb.jpg',
-    load: () => loadArtworkFromPublic('puente-piedra-atardecer'),
+    levels: STANDARD_LEVELS,
+    load: (difficulty) => loadArtworkFromPublic('puente-piedra-atardecer', difficulty),
   },
 ];
 

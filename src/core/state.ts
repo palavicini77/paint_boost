@@ -1,3 +1,5 @@
+import { getDifficulty } from '../materials/difficulties';
+import { getTechnique } from '../materials/techniques';
 import { EventBus } from './events';
 import type {
   AmbientKey,
@@ -5,8 +7,8 @@ import type {
   AtmosphereId,
   BuiltArtwork,
   FocusRect,
-  GameMode,
   NumberProgress,
+  PaintingTechnique,
   RegionPaintEntry,
   RegionRuntimeMeta,
   StrokeRecord,
@@ -48,7 +50,7 @@ const AMBIENT_THRESHOLDS: ReadonlyArray<{ readonly key: AmbientKey; readonly rat
 ];
 
 export interface PaintStateOptions {
-  readonly mode?: GameMode;
+  readonly technique?: PaintingTechnique;
   readonly atmosphere?: AtmosphereId;
   readonly reducedMotionOverride?: boolean | null;
   readonly highContrastNumbers?: boolean;
@@ -59,7 +61,7 @@ export class PaintState {
   readonly events = new EventBus<AppEvents>();
 
   private activeNumberIdValue: number;
-  private gameModeValue: GameMode;
+  private techniqueValue: PaintingTechnique;
   private atmosphereValue: AtmosphereId;
   private toolModeValue: ToolMode = 'paint';
   private focusRectValue: FocusRect | null = null;
@@ -87,7 +89,7 @@ export class PaintState {
 
   constructor(artwork: BuiltArtwork, options?: PaintStateOptions) {
     this.artwork = artwork;
-    this.gameModeValue = options?.mode ?? 'atelier';
+    this.techniqueValue = options?.technique ?? 'watercolor';
     this.atmosphereValue = options?.atmosphere ?? 'noon';
     this.reducedMotionOverrideValue = options?.reducedMotionOverride ?? null;
     this.highContrastNumbersValue = options?.highContrastNumbers ?? false;
@@ -128,8 +130,8 @@ export class PaintState {
     return this.activeNumberIdValue;
   }
 
-  get gameMode(): GameMode {
-    return this.gameModeValue;
+  get technique(): PaintingTechnique {
+    return this.techniqueValue;
   }
 
   get atmosphere(): AtmosphereId {
@@ -173,12 +175,16 @@ export class PaintState {
     this.events.emit('paletteFilterChanged', enabled);
   }
 
+  getZoneGridDims(): { cols: number; rows: number } {
+    const def = getDifficulty(this.artwork.difficulty);
+    return { cols: def.gridCols, rows: def.gridRows };
+  }
+
   /**
-   * Progreso de los 6 bloques sugeridos (cuadrícula 3×2).
+   * Progreso de los bloques sugeridos adaptados a la dificultad (3×2, 4×3 o 5×4).
    */
   getZoneProgressList(): ReadonlyArray<ZoneProgress> {
-    const cols = 3;
-    const rows = 2;
+    const { cols, rows } = this.getZoneGridDims();
     const counts = Array.from({ length: cols * rows }, () => ({ painted: 0, total: 0 }));
 
     for (const region of this.artwork.regions) {
@@ -230,8 +236,7 @@ export class PaintState {
   }
 
   /**
-   * Devuelve el conjunto de colores que tienen al menos una región pendiente
-   * intersectando el rectángulo UV dado.
+   * Devuelve los colores con al menos una región pendiente intersectando el rectángulo UV.
    */
   getNumbersVisibleInRect(rect: { minU: number; minV: number; maxU: number; maxV: number }): Set<number> {
     const visible = new Set<number>();
@@ -247,6 +252,23 @@ export class PaintState {
       }
     }
     return visible;
+  }
+
+  findNextVisibleUnpaintedNumber(
+    rect: { minU: number; minV: number; maxU: number; maxV: number },
+    fromNumberId: number,
+  ): number | null {
+    const visible = this.getNumbersVisibleInRect(rect);
+    if (visible.size === 0) return this.findNextUnpaintedNumber(fromNumberId);
+    const palette = this.artwork.palette;
+    const startIdx = Math.max(0, palette.findIndex((p) => p.numberId === fromNumberId));
+    for (let step = 1; step <= palette.length; step++) {
+      const candidate = palette[(startIdx + step) % palette.length];
+      if (candidate && visible.has(candidate.numberId)) {
+        return candidate.numberId;
+      }
+    }
+    return this.findNextUnpaintedNumber(fromNumberId);
   }
 
   get hudVisible(): boolean {
@@ -285,11 +307,11 @@ export class PaintState {
     return this.awakeAmbients.has(key);
   }
 
-  setGameMode(mode: GameMode): void {
-    if (this.gameModeValue === mode) return;
-    this.gameModeValue = mode;
+  setTechnique(technique: PaintingTechnique): void {
+    if (this.techniqueValue === technique) return;
+    this.techniqueValue = technique;
     this.stateDirty = true;
-    this.events.emit('modeChanged', mode);
+    this.events.emit('techniqueChanged', technique);
   }
 
   setAtmosphere(atmosphere: AtmosphereId): void {
@@ -388,10 +410,6 @@ export class PaintState {
     return list;
   }
 
-  /**
-   * Encuentra la región pendiente prioritaria para la brújula guía (priorizando
-   * zonas pequeñas difíciles de localizar del número activo).
-   */
   findGuideRegion(): RegionRuntimeMeta | null {
     let candidates = this.findUnpaintedRegionsForActiveNumber();
     if (candidates.length === 0) {
@@ -403,7 +421,6 @@ export class PaintState {
     }
     if (candidates.length === 0) return null;
 
-    // Si hay una zona enfocada, priorizar primero las regiones pendientes dentro de ella.
     const rect = this.focusRectValue;
     if (rect) {
       const inside = candidates.filter(
@@ -422,44 +439,6 @@ export class PaintState {
     return sorted[0] ?? null;
   }
 
-  /**
-   * Selecciona un racimo de regiones sin pintar cercanas para la Gota de Resonancia.
-   */
-  findRegionsForResonance(
-    centerU: number,
-    centerV: number,
-    maxCount = 12,
-  ): ReadonlyArray<RegionRuntimeMeta> {
-    const sameNumber: Array<{ meta: RegionRuntimeMeta; dist: number }> = [];
-    const others: Array<{ meta: RegionRuntimeMeta; dist: number }> = [];
-
-    for (const meta of this.artwork.regions) {
-      if (this.entries.has(meta.id)) continue;
-      const du = (meta.labelU - centerU) * this.artwork.aspectRatio;
-      const dv = meta.labelV - centerV;
-      const dist = Math.hypot(du, dv);
-      if (meta.numberId === this.activeNumberIdValue) {
-        sameNumber.push({ meta, dist });
-      } else {
-        others.push({ meta, dist });
-      }
-    }
-
-    sameNumber.sort((a, b) => a.dist - b.dist);
-    others.sort((a, b) => a.dist - b.dist);
-
-    const chosen: RegionRuntimeMeta[] = [];
-    for (const item of sameNumber) {
-      if (chosen.length >= maxCount) break;
-      if (item.dist <= 0.65) chosen.push(item.meta);
-    }
-    for (const item of others) {
-      if (chosen.length >= maxCount) break;
-      if (item.dist <= 0.42) chosen.push(item.meta);
-    }
-    return chosen;
-  }
-
   paintRegion(regionId: number, originU: number, originV: number, nowMs: number): boolean {
     if (this.timelapseActiveValue) return false;
     const meta = this.artwork.regionById.get(regionId);
@@ -470,31 +449,18 @@ export class PaintState {
     return this.commitRegionPaint(meta, originU, originV, nowMs);
   }
 
-  paintRegionForce(
-    regionId: number,
-    originU: number,
-    originV: number,
-    nowMs: number,
-    durationMsOverride?: number,
-  ): boolean {
-    if (this.timelapseActiveValue) return false;
-    const meta = this.artwork.regionById.get(regionId);
-    if (!meta || this.entries.has(regionId)) return false;
-    return this.commitRegionPaint(meta, originU, originV, nowMs, durationMsOverride);
-  }
-
   private commitRegionPaint(
     meta: RegionRuntimeMeta,
     originU: number,
     originV: number,
     nowMs: number,
-    durationMsOverride?: number,
   ): boolean {
     const u = clamp01(originU);
     const v = clamp01(originV);
+    const tech = getTechnique(this.techniqueValue);
     const durationMs = this.reducedMotion
       ? 110
-      : (durationMsOverride ?? meta.fillDurationMs);
+      : Math.round(meta.fillDurationMs * tech.fillDurationScale);
     const maxRadius = computeMaxRadius(meta, u, v);
 
     this.entries.set(meta.id, {
@@ -659,25 +625,34 @@ export class PaintState {
   }
 
   /**
-   * Textura de estado `texWidth × 3` (RGBA32F, NEAREST):
-   * - Fila 0: (progress, originU, originV, maxRadius)
-   * - Fila 1: (baseR, baseG, baseB, highlightFlag)
-   * - Fila 2: (1.0, flashWave, ambientAwake, 0.0)
+   * Textura de estado `texWidth × (rowsPerField * 3)` (RGBA32F, NEAREST),
+   * indexada en 2D para soportar hasta 8.191 regiones (2048 × 12):
+   * - Campo 0 (filas 0..3): (progress, originU, originV, maxRadius)
+   * - Campo 1 (filas 4..7): (baseR, baseG, baseB, highlightFlag)
+   * - Campo 2 (filas 8..11): (1.0, flashWave, ambientAwake, 0.0)
    */
-  writeStateTexture(target: Float32Array, texWidth: number, nowMs: number): void {
-    const row1Offset = texWidth * 4;
-    const row2Offset = texWidth * 8;
+  writeStateTexture(
+    target: Float32Array,
+    texWidth: number,
+    rowsPerField: number,
+    nowMs: number,
+  ): void {
+    const fieldStride = texWidth * rowsPerField * 4;
     const source = this.timelapseActiveValue ? this.replayEntries : this.entries;
     const ambientGlobal = this.awakeAmbients.has('sea') ? 1 : 0;
+    const maxCapacity = texWidth * rowsPerField;
 
     for (const meta of this.artwork.regions) {
-      const col = meta.id;
-      if (col <= 0 || col >= texWidth) continue;
+      const id = meta.id;
+      if (id <= 0 || id >= maxCapacity) continue;
 
-      const idx0 = col * 4;
-      const idx1 = row1Offset + col * 4;
-      const idx2 = row2Offset + col * 4;
-      const entry = source.get(col);
+      const x = id & (texWidth - 1);
+      const y = id >> 11;
+      const baseIdx = (y * texWidth + x) * 4;
+      const idx0 = baseIdx;
+      const idx1 = fieldStride + baseIdx;
+      const idx2 = fieldStride * 2 + baseIdx;
+      const entry = source.get(id);
 
       if (entry) {
         const raw = (nowMs - entry.startedAtMs) / Math.max(1, entry.durationMs);

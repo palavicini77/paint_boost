@@ -1,19 +1,25 @@
 import { ARTWORK_CATEGORIES } from '../artworks/catalog';
+import type { PaintState } from '../core/state';
 import type {
   ArtworkSummary,
   AtmosphereId,
-  FlujoMetrics,
+  DifficultyLevel,
   FocusRect,
-  GameMode,
+  PaintingTechnique,
   UnlockData,
   UserPreferences,
 } from '../core/types';
-import type { PaintState } from '../core/state';
 import type { Camera2D } from '../engine/camera';
 import { ATMOSPHERES } from '../materials/atmospheres';
+import { DIFFICULTIES, getDifficulty } from '../materials/difficulties';
+import {
+  BASE_TECHNIQUES,
+  TECHNIQUES,
+  getBaseTechniquesCompletedCount,
+  getTechnique,
+  isTechniqueUnlocked,
+} from '../materials/techniques';
 import { ICONS, type IconName } from './icons';
-
-const RING_MIN_VISIBLE = 0;
 
 function isDarkHex(hex: string): boolean {
   const clean = hex.replace('#', '');
@@ -31,13 +37,15 @@ interface SwatchRefs {
 
 export interface HudCallbacks {
   onOpenGallery: () => void;
+  onOpenAchievements: () => void;
   onSelectArtwork: (artworkId: string) => void;
-  onSelectMode: (mode: GameMode) => void;
+  onSelectDifficulty: (difficulty: DifficultyLevel) => void;
+  onSelectTechnique: (technique: PaintingTechnique) => void;
   onSelectAtmosphere: (atmosphere: AtmosphereId) => void;
   onUnlockPreviewAtmospheres: () => void;
   onToggleMute: () => boolean;
   onTriggerCompass: () => void;
-  onToggleResonance: () => void;
+  onNextVisibleColor: () => void;
   onReframe: () => void;
   onReplayTimelapse: () => void;
   onSkipTimelapse: () => void;
@@ -46,17 +54,11 @@ export interface HudCallbacks {
   onUpdatePreferences: (partial: Partial<UserPreferences>) => void;
 }
 
-const MODE_LABELS: ReadonlyArray<{ readonly id: GameMode; readonly label: string; readonly title: string }> = [
-  { id: 'atelier', label: 'Atelier', title: 'Zen clásico sin reloj' },
-  { id: 'flujo', label: 'Flujo', title: 'Zen-arcade con Armonía y Gota de Resonancia' },
-  { id: 'bruma', label: 'Bruma', title: 'Descubre el paisaje bajo la neblina marina' },
-];
-
 /**
  * HUD editorial con:
- * - Barra superior icónica minimalista.
- * - Paleta lateral vertical SLIM (Opción A) con filtro "Solo en vista/zona" y tooltip lateral.
- * - Miniatura fija de referencia a color (NO ampliable) con indicador de encuadre y zonas 3×2.
+ * - Botones de Galería y Logros (★ X/30) + selectores rápidos de obra, dificultad (Nv. 1..5) y técnica (4+2).
+ * - Paleta lateral vertical SLIM con filtro "Solo en vista/zona" y botón "Siguiente color" (`N`).
+ * - Miniatura fija de referencia a color (NO ampliable) con cuadrícula dinámica (3×2, 4×3 o 5×4).
  */
 export class HudController {
   private readonly root: HTMLElement;
@@ -67,9 +69,11 @@ export class HudController {
   private readonly catalog: ReadonlyArray<ArtworkSummary>;
   private unlocks: UnlockData;
 
+  private readonly achievementsCountEl: HTMLSpanElement;
   private readonly kickerEl: HTMLSpanElement;
   private readonly artworkSelect: HTMLSelectElement;
-  private readonly modeButtons = new Map<GameMode, HTMLButtonElement>();
+  private readonly difficultySelect: HTMLSelectElement;
+  private readonly techniqueSelect: HTMLSelectElement;
   private readonly percentEl: HTMLSpanElement;
   private readonly countEl: HTMLSpanElement;
 
@@ -92,7 +96,8 @@ export class HudController {
   private readonly refZonesGrid: HTMLDivElement;
   private readonly refZonesBtn: HTMLButtonElement;
   private readonly refRestoreChip: HTMLButtonElement;
-  private readonly zoneButtons: HTMLButtonElement[] = [];
+  private zoneButtons: HTMLButtonElement[] = [];
+  private currentZoneGridKey = '';
   private refHiddenByUser = false;
   private zonesGridOpen = false;
 
@@ -100,12 +105,6 @@ export class HudController {
   private readonly activeMatNameEl: HTMLElement;
   private readonly activeMatCountEl: HTMLSpanElement;
   private readonly zoneChip: HTMLButtonElement;
-
-  private readonly flujoStrip: HTMLDivElement;
-  private readonly harmonyFill: HTMLDivElement;
-  private readonly resonanceFill: HTMLDivElement;
-  private readonly streakEl: HTMLSpanElement;
-  private readonly resonanceBtn: HTMLButtonElement;
 
   private readonly atmPopover: HTMLDivElement;
   private readonly atmCards = new Map<AtmosphereId, HTMLButtonElement>();
@@ -128,7 +127,6 @@ export class HudController {
   private unsubscribers: Array<() => void> = [];
   private toastTimer: number | null = null;
   private completionShown = false;
-  private lastFlujoMetrics: FlujoMetrics | null = null;
   private lastVisibleKey = '';
 
   constructor(
@@ -169,6 +167,23 @@ export class HudController {
       this.callbacks.onOpenGallery();
     });
 
+    const achievementsBtn = document.createElement('button');
+    achievementsBtn.type = 'button';
+    achievementsBtn.className = 'brand-gallery-btn brand-trophy-btn';
+    achievementsBtn.title = 'Ver Logros y estrellas por temática';
+    achievementsBtn.setAttribute('aria-label', 'Abrir panel de logros');
+    const trophyIcon = document.createElement('span');
+    trophyIcon.className = 'btn-icon-inline';
+    trophyIcon.innerHTML = ICONS.trophy;
+    this.achievementsCountEl = document.createElement('span');
+    this.achievementsCountEl.textContent = '★ 0/30';
+    achievementsBtn.append(trophyIcon, this.achievementsCountEl);
+    achievementsBtn.addEventListener('click', () => {
+      this.atmPopover.hidden = true;
+      this.settingsPopover.hidden = true;
+      this.callbacks.onOpenAchievements();
+    });
+
     const titleGroup = document.createElement('div');
     titleGroup.className = 'brand-title-group';
     this.kickerEl = document.createElement('span');
@@ -197,23 +212,26 @@ export class HudController {
     });
     titleGroup.append(this.kickerEl, this.artworkSelect);
 
-    const modeSwitch = document.createElement('div');
-    modeSwitch.className = 'mode-switch';
-    modeSwitch.setAttribute('role', 'tablist');
-    modeSwitch.setAttribute('aria-label', 'Modo de juego');
-    for (const m of MODE_LABELS) {
-      const pill = document.createElement('button');
-      pill.type = 'button';
-      pill.className = 'mode-pill';
-      pill.setAttribute('role', 'tab');
-      pill.textContent = m.label;
-      pill.title = m.title;
-      pill.addEventListener('click', () => {
-        this.callbacks.onSelectMode(m.id);
-      });
-      modeSwitch.append(pill);
-      this.modeButtons.set(m.id, pill);
-    }
+    const sessionPickers = document.createElement('div');
+    sessionPickers.className = 'session-pickers';
+
+    this.difficultySelect = document.createElement('select');
+    this.difficultySelect.className = 'compact-select';
+    this.difficultySelect.setAttribute('aria-label', 'Nivel de dificultad');
+    this.difficultySelect.title = 'Dificultad (cantidad de tonos y divisiones)';
+    this.difficultySelect.addEventListener('change', () => {
+      this.callbacks.onSelectDifficulty(Number(this.difficultySelect.value) as DifficultyLevel);
+    });
+
+    this.techniqueSelect = document.createElement('select');
+    this.techniqueSelect.className = 'compact-select';
+    this.techniqueSelect.setAttribute('aria-label', 'Tipo de pintura');
+    this.techniqueSelect.title = 'Técnica o tipo de pintura';
+    this.techniqueSelect.addEventListener('change', () => {
+      this.callbacks.onSelectTechnique(this.techniqueSelect.value as PaintingTechnique);
+    });
+
+    sessionPickers.append(this.difficultySelect, this.techniqueSelect);
 
     const progressPill = document.createElement('div');
     progressPill.className = 'progress-pill';
@@ -223,7 +241,14 @@ export class HudController {
     this.countEl.className = 'progress-count';
     progressPill.append(this.percentEl, this.countEl);
 
-    brandBar.append(galleryBtn, this.makeDivider(), titleGroup, modeSwitch, progressPill);
+    brandBar.append(
+      galleryBtn,
+      achievementsBtn,
+      this.makeDivider(),
+      titleGroup,
+      sessionPickers,
+      progressPill,
+    );
 
     // Barra de controles derecha con iconos SVG minimalistas.
     const controlsBar = document.createElement('div');
@@ -242,10 +267,10 @@ export class HudController {
       this.callbacks.onTriggerCompass();
     });
     const zoomOutBtn = this.makeIconBtn('zoomOut', 'Alejar zoom (−)', () => {
-      this.camera.zoomByFactor(1 / 1.2);
+      this.camera.zoomByFactor(1 / 1.25);
     });
     const zoomInBtn = this.makeIconBtn('zoomIn', 'Acercar zoom (+)', () => {
-      this.camera.zoomByFactor(1.2);
+      this.camera.zoomByFactor(1.25);
     });
     const reframeBtn = this.makeIconBtn('reframe', 'Ver cuadro completo (R)', () => {
       this.callbacks.onReframe();
@@ -260,7 +285,7 @@ export class HudController {
       const muted = this.callbacks.onToggleMute();
       this.syncMuteButton(muted);
     });
-    const resetBtn = this.makeIconBtn('reset', 'Reiniciar obra en este modo', () => {
+    const resetBtn = this.makeIconBtn('reset', 'Reiniciar este lienzo', () => {
       this.callbacks.onResetArtwork();
     });
 
@@ -283,7 +308,7 @@ export class HudController {
     topBar.append(brandBar, controlsBar);
 
     // -----------------------------------------------------------------------
-    // 2. Riel lateral vertical SLIM de paleta (Opción A)
+    // 2. Riel lateral vertical SLIM de paleta
     // -----------------------------------------------------------------------
     const rail = document.createElement('aside');
     rail.className = 'hud-card palette-rail hud-chrome';
@@ -302,6 +327,16 @@ export class HudController {
       this.lastVisibleKey = '';
     });
 
+    const nextColorBtn = document.createElement('button');
+    nextColorBtn.type = 'button';
+    nextColorBtn.className = 'rail-filter-btn rail-next-btn';
+    nextColorBtn.title = 'Siguiente color pendiente en vista (N)';
+    nextColorBtn.setAttribute('aria-label', 'Siguiente color pendiente en vista');
+    nextColorBtn.innerHTML = `${ICONS.nextColor}<span>Sig.</span>`;
+    nextColorBtn.addEventListener('click', () => {
+      this.callbacks.onNextVisibleColor();
+    });
+
     const railDiv = document.createElement('span');
     railDiv.className = 'palette-rail-divider';
 
@@ -310,14 +345,14 @@ export class HudController {
     this.dock.setAttribute('role', 'radiogroup');
     this.dock.setAttribute('aria-label', 'Colores por número');
 
-    rail.append(this.railFilterBtn, railDiv, this.dock);
+    rail.append(this.railFilterBtn, nextColorBtn, railDiv, this.dock);
 
     this.railTooltip = document.createElement('div');
     this.railTooltip.className = 'rail-tooltip';
     this.railTooltip.setAttribute('aria-hidden', 'true');
 
     // -----------------------------------------------------------------------
-    // 3. Miniatura de referencia fija (no ampliable) + Zonas 3x2
+    // 3. Miniatura de referencia fija (no ampliable) + zonas adaptativas
     // -----------------------------------------------------------------------
     this.refCard = document.createElement('div');
     this.refCard.className = 'hud-card ref-card hud-chrome';
@@ -334,7 +369,7 @@ export class HudController {
     this.refZonesBtn = document.createElement('button');
     this.refZonesBtn.type = 'button';
     this.refZonesBtn.className = 'ref-mini-btn';
-    this.refZonesBtn.title = 'Mostrar bloques sugeridos (3×2)';
+    this.refZonesBtn.title = 'Mostrar bloques sugeridos';
     this.refZonesBtn.setAttribute('aria-label', 'Bloques sugeridos');
     this.refZonesBtn.innerHTML = ICONS.zones;
     this.refZonesBtn.addEventListener('click', () => {
@@ -387,24 +422,6 @@ export class HudController {
     this.refZonesGrid = document.createElement('div');
     this.refZonesGrid.className = 'ref-zones-grid';
     this.refZonesGrid.hidden = true;
-    for (let i = 0; i < 6; i++) {
-      const cell = document.createElement('button');
-      cell.type = 'button';
-      cell.className = 'ref-zone-cell';
-      cell.title = `Enfocar zona ${i + 1}`;
-      cell.addEventListener('click', () => {
-        const zones = this.state.getZoneProgressList();
-        const zone = zones[i];
-        if (!zone) return;
-        if (this.state.focusRect?.zoneIndex === i) {
-          this.callbacks.onReframe();
-        } else {
-          this.focusZone(zone.rect);
-        }
-      });
-      this.refZonesGrid.append(cell);
-      this.zoneButtons.push(cell);
-    }
 
     refFrame.append(this.refImg, this.refViewportBox, this.refZonesGrid);
     this.refCard.append(refHeader, refFrame);
@@ -515,12 +532,17 @@ export class HudController {
     });
     hcRow.append(hcText, this.highContrastCheckbox);
 
+    const saveHint = document.createElement('div');
+    saveHint.className = 'unlock-note';
+    saveHint.textContent =
+      'Guardado automático activo en este navegador para cada (obra, dificultad, técnica).';
+
     const keysHint = document.createElement('div');
     keysHint.className = 'unlock-note';
     keysHint.textContent =
-      'Alt+clic cuentagotas · Z enmarcar área · G guía · Q resonancia · R cuadro completo · M audio · H ocultar';
+      'Alt+clic cuentagotas · N siguiente color · Z enmarcar área · G guía · R cuadro completo · M audio · H ocultar';
 
-    this.settingsPopover.append(setHeader, rmRow, hcRow, keysHint);
+    this.settingsPopover.append(setHeader, rmRow, hcRow, saveHint, keysHint);
 
     // -----------------------------------------------------------------------
     // 5. Toast, banner de obra completada, timelapse y botón mostrar UI
@@ -537,8 +559,11 @@ export class HudController {
     this.completionStats = document.createElement('span');
     this.completionStats.className = 'completion-stats';
 
-    const galleryBannerBtn = this.makeBtn('Galería', 'Explorar otras obras de la colección', () => {
+    const galleryBannerBtn = this.makeBtn('Galería', 'Explorar otras obras', () => {
       this.callbacks.onOpenGallery();
+    });
+    const achBannerBtn = this.makeBtn('Logros', 'Ver estrellas y sellos', () => {
+      this.callbacks.onOpenAchievements();
     });
     const timelapseBtn = this.makeBtn('Timelapse', 'Reproducir el proceso completo', () => {
       this.callbacks.onReplayTimelapse();
@@ -553,13 +578,14 @@ export class HudController {
     const admireBtn = this.makeBtn('Admirar', 'Ocultar interfaz (H)', () => {
       this.state.toggleHudVisible();
     });
-    const replayBtn = this.makeBtn('Reiniciar', 'Pintar de nuevo', () => {
+    const replayBtn = this.makeBtn('Reiniciar', 'Pintar de nuevo este lienzo', () => {
       this.callbacks.onResetArtwork();
     });
     this.completionBanner.append(
       this.completionText,
       this.completionStats,
       galleryBannerBtn,
+      achBannerBtn,
       timelapseBtn,
       hoursBtn,
       this.exportBtn,
@@ -593,46 +619,10 @@ export class HudController {
     });
 
     // -----------------------------------------------------------------------
-    // 6. Píldora inferior ultra-discreta + Flujo strip
+    // 6. Píldora inferior ultra-discreta
     // -----------------------------------------------------------------------
     const bottomBar = document.createElement('div');
     bottomBar.className = 'hud-bottom hud-chrome';
-
-    this.flujoStrip = document.createElement('div');
-    this.flujoStrip.className = 'flujo-strip';
-    this.flujoStrip.hidden = true;
-
-    const harmonyGroup = document.createElement('div');
-    harmonyGroup.className = 'flujo-bar-group';
-    const hLabel = document.createElement('span');
-    hLabel.textContent = 'Armonía';
-    const hTrack = document.createElement('div');
-    hTrack.className = 'flujo-track';
-    this.harmonyFill = document.createElement('div');
-    this.harmonyFill.className = 'flujo-fill';
-    hTrack.append(this.harmonyFill);
-    harmonyGroup.append(hLabel, hTrack);
-
-    const resGroup = document.createElement('div');
-    resGroup.className = 'flujo-bar-group';
-    const rTrack = document.createElement('div');
-    rTrack.className = 'flujo-track';
-    this.resonanceFill = document.createElement('div');
-    this.resonanceFill.className = 'flujo-fill is-resonance';
-    rTrack.append(this.resonanceFill);
-    this.resonanceBtn = document.createElement('button');
-    this.resonanceBtn.type = 'button';
-    this.resonanceBtn.className = 'resonance-btn';
-    this.resonanceBtn.textContent = 'Gota (Q)';
-    this.resonanceBtn.disabled = true;
-    this.resonanceBtn.addEventListener('click', () => {
-      this.callbacks.onToggleResonance();
-    });
-    resGroup.append(rTrack, this.resonanceBtn);
-
-    this.streakEl = document.createElement('span');
-    this.streakEl.textContent = 'Racha 0';
-    this.flujoStrip.append(harmonyGroup, this.streakEl, resGroup);
 
     const metaPill = document.createElement('div');
     metaPill.className = 'palette-meta';
@@ -650,7 +640,7 @@ export class HudController {
     });
 
     metaPill.append(this.metaDot, this.activeMatNameEl, this.activeMatCountEl, this.zoneChip);
-    bottomBar.append(this.flujoStrip, metaPill);
+    bottomBar.append(metaPill);
 
     this.root.append(
       topBar,
@@ -669,6 +659,39 @@ export class HudController {
 
     this.attachState(state);
     this.syncAtmosphereUI();
+  }
+
+  private rebuildZonesGrid(): void {
+    const { cols, rows } = this.state.getZoneGridDims();
+    const key = `${cols}x${rows}`;
+    if (key === this.currentZoneGridKey) return;
+    this.currentZoneGridKey = key;
+
+    this.refZonesGrid.innerHTML = '';
+    this.refZonesGrid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+    this.refZonesGrid.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+    this.refZonesBtn.title = `Mostrar bloques sugeridos (${cols}×${rows})`;
+    this.zoneButtons = [];
+
+    const totalCells = cols * rows;
+    for (let i = 0; i < totalCells; i++) {
+      const cell = document.createElement('button');
+      cell.type = 'button';
+      cell.className = 'ref-zone-cell';
+      cell.title = `Enfocar zona ${i + 1}`;
+      cell.addEventListener('click', () => {
+        const zones = this.state.getZoneProgressList();
+        const zone = zones[i];
+        if (!zone) return;
+        if (this.state.focusRect?.zoneIndex === i) {
+          this.callbacks.onReframe();
+        } else {
+          this.focusZone(zone.rect);
+        }
+      });
+      this.refZonesGrid.append(cell);
+      this.zoneButtons.push(cell);
+    }
   }
 
   private focusZone(rect: FocusRect): void {
@@ -691,14 +714,13 @@ export class HudController {
     this.timelapseBar.hidden = true;
     this.root.classList.remove('is-timelapse', 'is-hidden');
     this.showHudFab.hidden = true;
-    this.kickerEl.textContent = `${state.artwork.styleLabel} · ${state.artwork.palette.length} tonos`;
     this.artworkSelect.value = state.artwork.id;
-    this.completionText.textContent = `Obra completada · ${state.artwork.title}`;
     this.reducedMotionCheckbox.checked = state.reducedMotion;
     this.highContrastCheckbox.checked = state.highContrastNumbers;
     this.refImg.src = state.artwork.artImage.src;
     this.lastVisibleKey = '';
 
+    this.rebuildZonesGrid();
     this.rebuildPalette();
     this.bindStateEvents();
     this.syncAll();
@@ -706,6 +728,7 @@ export class HudController {
 
   updateUnlocks(unlocks: UnlockData): void {
     this.unlocks = unlocks;
+    this.syncPickersAndStats();
     this.syncAtmosphereUI();
   }
 
@@ -763,21 +786,21 @@ export class HudController {
   }
 
   private syncRefVisibility(): void {
-    const hiddenByMode = this.state.gameMode === 'bruma' && !this.state.isCompleted;
-    const showCard = !hiddenByMode && !this.refHiddenByUser;
-    this.refCard.hidden = !showCard;
-    this.refRestoreChip.hidden = hiddenByMode || !this.refHiddenByUser;
+    this.refCard.hidden = this.refHiddenByUser;
+    this.refRestoreChip.hidden = !this.refHiddenByUser;
   }
 
   private syncZonesGrid(): void {
     const zones = this.state.getZoneProgressList();
     const activeZoneIdx = this.state.focusRect?.zoneIndex;
+    const compactText = zones.length >= 16;
     for (let i = 0; i < this.zoneButtons.length; i++) {
       const btn = this.zoneButtons[i];
       const z = zones[i];
       if (!btn || !z) continue;
       const pct = Math.round(z.ratio * 100);
-      btn.textContent = pct >= 100 ? '✓' : `${pct}%`;
+      btn.textContent = pct >= 100 ? '✓' : compactText ? `${pct}` : `${pct}%`;
+      btn.classList.toggle('is-compact', compactText);
       btn.classList.toggle('is-active', activeZoneIdx === i);
       btn.classList.toggle('is-complete', pct >= 100);
     }
@@ -882,7 +905,7 @@ export class HudController {
     this.toastTimer = window.setTimeout(() => {
       this.chapterToast.classList.remove('is-visible');
       this.toastTimer = null;
-    }, 2200);
+    }, 2600);
   }
 
   private makeIconBtn(icon: IconName, title: string, onClick: () => void): HTMLButtonElement {
@@ -927,20 +950,13 @@ export class HudController {
       this.state.events.on('paletteFilterChanged', () => {
         this.lastVisibleKey = '';
       }),
-      this.state.events.on('modeChanged', () => this.syncModeUI()),
+      this.state.events.on('techniqueChanged', () => this.syncPickersAndStats()),
       this.state.events.on('atmosphereChanged', () => this.syncAtmosphereUI()),
       this.state.events.on('toolModeChanged', () => this.syncToolMode()),
       this.state.events.on('regionPainted', () => {
         this.syncProgress();
         if (this.zonesGridOpen) this.syncZonesGrid();
         this.lastVisibleKey = '';
-      }),
-      this.state.events.on('flujoUpdated', (metrics) => {
-        this.lastFlujoMetrics = metrics;
-        this.syncFlujoUI(metrics);
-      }),
-      this.state.events.on('resonanceTriggered', ({ count }) => {
-        this.showToast(`Gota de Resonancia · ${count} zonas florecieron`);
       }),
       this.state.events.on('ambientAwakened', (key) => {
         const labels: Record<string, string> = {
@@ -994,7 +1010,7 @@ export class HudController {
   }
 
   private syncAll(): void {
-    this.syncModeUI();
+    this.syncPickersAndStats();
     this.syncAtmosphereUI();
     this.syncToolMode();
     this.syncRefVisibility();
@@ -1005,6 +1021,51 @@ export class HudController {
     this.railFilterCountEl.textContent = String(this.state.artwork.palette.length);
   }
 
+  private syncPickersAndStats(): void {
+    const artId = this.state.artwork.id;
+    const diff = getDifficulty(this.state.artwork.difficulty);
+    const tech = getTechnique(this.state.technique);
+
+    this.kickerEl.textContent = `${diff.shortName} ${diff.name} · ${this.state.artwork.palette.length} tonos · ${this.state.totalCount.toLocaleString('es-ES')} div.`;
+    this.completionText.textContent = `Completada · ${this.state.artwork.title}`;
+
+    // Total de estrellas para el botón Logros.
+    let earnedStars = 0;
+    for (const item of this.catalog) {
+      earnedStars += this.unlocks.completedDifficulties[item.id]?.length ?? 0;
+    }
+    this.achievementsCountEl.textContent = `★ ${earnedStars}/${this.catalog.length * DIFFICULTIES.length}`;
+
+    // Selector de dificultad con estrellas en niveles superados.
+    const starsSet = new Set(this.unlocks.completedDifficulties[artId] ?? []);
+    this.difficultySelect.innerHTML = '';
+    for (const d of DIFFICULTIES) {
+      const opt = document.createElement('option');
+      opt.value = String(d.level);
+      opt.textContent = `${starsSet.has(d.level) ? '★ ' : ''}${d.shortName} · ${d.name}`;
+      if (d.level === this.state.artwork.difficulty) opt.selected = true;
+      this.difficultySelect.append(opt);
+    }
+
+    // Selector de técnicas con ✓ y 🔒 para las 2 secretas.
+    const techSet = new Set(this.unlocks.completedTechniques[artId] ?? []);
+    const baseCount = getBaseTechniquesCompletedCount(artId, this.unlocks);
+    this.techniqueSelect.innerHTML = '';
+    for (const t of TECHNIQUES) {
+      const unlocked = isTechniqueUnlocked(artId, t.id, this.unlocks);
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      opt.disabled = !unlocked;
+      opt.textContent = !unlocked
+        ? `🔒 ${t.shortName} (${baseCount}/${BASE_TECHNIQUES.length})`
+        : `${techSet.has(t.id) ? '✓ ' : ''}${t.shortName}`;
+      if (t.id === this.state.technique) opt.selected = true;
+      this.techniqueSelect.append(opt);
+    }
+
+    this.completionStats.textContent = `${diff.shortName} ${diff.name} · ${tech.shortName}`;
+  }
+
   private syncZoneChip(rect: FocusRect | null): void {
     if (!rect) {
       this.zoneChip.hidden = true;
@@ -1012,20 +1073,6 @@ export class HudController {
     }
     this.zoneChip.hidden = false;
     this.zoneChip.textContent = `${rect.label ?? 'Zona'} ×`;
-  }
-
-  private syncModeUI(): void {
-    const mode = this.state.gameMode;
-    for (const [id, btn] of this.modeButtons) {
-      const active = id === mode;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-selected', active ? 'true' : 'false');
-    }
-
-    this.flujoStrip.hidden = mode !== 'flujo';
-    this.glCanvas.classList.remove('is-resonance-armed');
-    this.syncRefVisibility();
-    this.syncProgress();
   }
 
   private syncAtmosphereUI(): void {
@@ -1047,31 +1094,10 @@ export class HudController {
     this.atmosphereBtn.classList.toggle('is-active', atmId !== 'noon');
   }
 
-  private syncFlujoUI(metrics: FlujoMetrics): void {
-    this.harmonyFill.style.width = `${Math.round(metrics.harmony * 100)}%`;
-    this.resonanceFill.style.width = `${Math.round(metrics.resonanceCharge * 100)}%`;
-    this.streakEl.textContent = `Racha ${metrics.streak}`;
-
-    this.resonanceBtn.disabled = !metrics.resonanceReady;
-    this.resonanceBtn.classList.toggle('is-ready', metrics.resonanceReady && !metrics.resonanceArmed);
-    this.resonanceBtn.classList.toggle('is-armed', metrics.resonanceArmed);
-    this.resonanceBtn.textContent = metrics.resonanceArmed
-      ? 'Toca el lienzo'
-      : metrics.resonanceReady
-        ? '¡Gota lista! (Q)'
-        : 'Gota (Q)';
-
-    this.glCanvas.classList.toggle('is-resonance-armed', metrics.resonanceArmed);
-  }
-
   private syncCompletionStats(): void {
-    if (this.state.gameMode === 'flujo' && this.lastFlujoMetrics) {
-      this.completionStats.textContent = `Fluidez máxima ${this.lastFlujoMetrics.peakStreak} · Precisión ${this.lastFlujoMetrics.precisionPct}%`;
-    } else if (this.state.gameMode === 'bruma') {
-      this.completionStats.textContent = 'Neblina despejada por completo';
-    } else {
-      this.completionStats.textContent = '';
-    }
+    const diff = getDifficulty(this.state.artwork.difficulty);
+    const tech = getTechnique(this.state.technique);
+    this.completionStats.textContent = `${diff.shortName} ${diff.name} · ${tech.shortName}`;
   }
 
   private syncToolMode(): void {
@@ -1086,7 +1112,7 @@ export class HudController {
   private syncProgress(): void {
     const total = this.state.totalCount;
     const painted = this.state.paintedCount;
-    const pct = total > RING_MIN_VISIBLE ? Math.round((painted / total) * 100) : 0;
+    const pct = total > 0 ? Math.round((painted / total) * 100) : 0;
 
     this.percentEl.textContent = `${pct}%`;
     this.countEl.textContent = `${painted}/${total}`;

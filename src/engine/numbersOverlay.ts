@@ -1,4 +1,5 @@
 import type { PaintState } from '../core/state';
+import { getTechnique } from '../materials/techniques';
 import type { Camera2D } from './camera';
 import type { CompassGuide } from './compass';
 
@@ -24,15 +25,12 @@ export interface ScreenRect {
   readonly h: number;
 }
 
-const BRUMA_LABEL_RADIUS = 0.22;
-
 /**
  * Overlay 2D sincronizado:
  * - Números escalados por `inscribedRadiusPx` (Polo de Inaccesibilidad).
- * - Máscara suave de enfoque para bloques 3×2 / recuadro libre.
- * - Marquesina de selección de área (`boxZoom`).
- * - Micro-aviso fugaz al tocar una celda de otro número.
- * - Pulso de brújula y estela del pincel.
+ * - Adaptado también a lienzos oscuros (Noche de Faroles y Pastel sobre Negro).
+ * - Máscara suave de enfoque para bloques sugeridos / recuadro libre.
+ * - Marquesina de selección de área (`boxZoom`), micro-aviso de error y estela.
  */
 export class NumbersOverlay {
   private readonly canvas: HTMLCanvasElement;
@@ -96,7 +94,6 @@ export class NumbersOverlay {
     state: PaintState,
     camera: Camera2D,
     compass: CompassGuide,
-    pointerUv: readonly [number, number],
     nowMs: number,
   ): void {
     const ctx = this.ctx;
@@ -105,11 +102,11 @@ export class NumbersOverlay {
 
     const scaleToScreen = camera.state.zoom / state.artwork.height;
     const activeNum = state.activeNumberId;
-    const isBruma = state.gameMode === 'bruma';
-    const isNight = state.atmosphere === 'night';
+    const isDarkCanvas =
+      state.atmosphere === 'night' || getTechnique(state.technique).darkCanvas;
     const highContrast = state.highContrastNumbers;
 
-    // 1. Velo suave fuera de la zona enfocada (bloques 3×2 o recuadro libre).
+    // 1. Velo suave fuera de la zona enfocada.
     if (state.focusRect && !state.timelapseActive && !state.isCompleted) {
       const f = state.focusRect;
       const artTL = camera.artworkUvToScreen(0, 0);
@@ -118,13 +115,13 @@ export class NumbersOverlay {
       const zBR = camera.artworkUvToScreen(f.maxU, f.maxV);
 
       ctx.save();
-      ctx.fillStyle = isNight ? 'rgba(6, 10, 22, 0.44)' : 'rgba(28, 36, 48, 0.24)';
+      ctx.fillStyle = isDarkCanvas ? 'rgba(6, 10, 22, 0.50)' : 'rgba(28, 36, 48, 0.24)';
       ctx.beginPath();
       ctx.rect(artTL.x, artTL.y, artBR.x - artTL.x, artBR.y - artTL.y);
       ctx.rect(zTL.x, zTL.y, zBR.x - zTL.x, zBR.y - zTL.y);
       ctx.fill('evenodd');
 
-      ctx.strokeStyle = isNight ? 'rgba(245, 204, 112, 0.78)' : 'rgba(201, 151, 50, 0.85)';
+      ctx.strokeStyle = isDarkCanvas ? 'rgba(245, 204, 112, 0.82)' : 'rgba(201, 151, 50, 0.85)';
       ctx.lineWidth = 1.6;
       ctx.setLineDash([6, 4]);
       ctx.strokeRect(zTL.x, zTL.y, zBR.x - zTL.x, zBR.y - zTL.y);
@@ -150,33 +147,20 @@ export class NumbersOverlay {
           continue;
         }
 
-        let brumaAlpha = 1;
-        if (isBruma) {
-          const du = (region.labelU - pointerUv[0]) * camera.artworkAspect;
-          const dv = region.labelV - pointerUv[1];
-          const dist = Math.hypot(du, dv);
-          if (dist > BRUMA_LABEL_RADIUS * 1.25) continue;
-          brumaAlpha = Math.max(
-            0,
-            1 - Math.max(0, dist - BRUMA_LABEL_RADIUS * 0.4) / (BRUMA_LABEL_RADIUS * 0.85),
-          );
-          if (brumaAlpha <= 0.04) continue;
-        }
-
         const isActive = region.numberId === activeNum;
         const screenRadiusPx = region.inscribedRadiusPx * scaleToScreen;
         const fadeByPaint = 1 - Math.min(1, progress / 0.38);
 
         if (screenRadiusPx < 5.0) {
-          if (isActive && brumaAlpha > 0.1) {
+          if (isActive) {
             ctx.save();
-            ctx.globalAlpha = 0.88 * fadeByPaint * brumaAlpha;
+            ctx.globalAlpha = 0.88 * fadeByPaint;
             ctx.beginPath();
-            ctx.arc(screen.x, screen.y, 3.2, 0, Math.PI * 2);
-            ctx.fillStyle = isNight ? '#F7D27A' : '#1B6599';
+            ctx.arc(screen.x, screen.y, 3.0, 0, Math.PI * 2);
+            ctx.fillStyle = isDarkCanvas ? '#F7D27A' : '#1B6599';
             ctx.fill();
             ctx.lineWidth = 1;
-            ctx.strokeStyle = isNight ? '#101829' : '#FFFFFF';
+            ctx.strokeStyle = isDarkCanvas ? '#101829' : '#FFFFFF';
             ctx.stroke();
             ctx.restore();
           }
@@ -192,7 +176,7 @@ export class NumbersOverlay {
           : isActive
             ? 0.98
             : Math.min(0.68, 0.28 + (screenRadiusPx - 7) * 0.05);
-        const alpha = baseAlpha * fadeByPaint * brumaAlpha;
+        const alpha = baseAlpha * fadeByPaint;
         if (alpha <= 0.04) continue;
 
         const maxFitFont = screenRadiusPx * (region.numberId >= 10 ? 1.12 : 1.32);
@@ -205,37 +189,42 @@ export class NumbersOverlay {
         ctx.globalAlpha = alpha;
 
         if (isActive || (highContrast && screenRadiusPx >= 8)) {
-          const haloRadius = Math.max(fontSize * 0.72, Math.min(screenRadiusPx * 0.9, fontSize * 0.96));
+          const haloRadius = Math.max(
+            fontSize * 0.72,
+            Math.min(screenRadiusPx * 0.9, fontSize * 0.96),
+          );
           ctx.beginPath();
           ctx.arc(screen.x, screen.y, haloRadius, 0, Math.PI * 2);
           if (highContrast) {
             ctx.fillStyle = isActive
               ? '#111A24'
-              : isNight
+              : isDarkCanvas
                 ? 'rgba(18, 28, 46, 0.92)'
                 : 'rgba(255, 255, 255, 0.94)';
             ctx.fill();
             ctx.lineWidth = isActive ? 2 : 1.1;
             ctx.strokeStyle = isActive
               ? '#F4C458'
-              : isNight
+              : isDarkCanvas
                 ? 'rgba(255,255,255,0.45)'
                 : 'rgba(17,26,36,0.38)';
             ctx.stroke();
           } else {
-            ctx.fillStyle = isNight ? 'rgba(18, 28, 48, 0.92)' : 'rgba(255, 252, 245, 0.92)';
+            ctx.fillStyle = isDarkCanvas ? 'rgba(18, 22, 34, 0.92)' : 'rgba(255, 252, 245, 0.92)';
             ctx.fill();
             ctx.lineWidth = 1.4;
-            ctx.strokeStyle = isNight ? 'rgba(244, 196, 98, 0.78)' : 'rgba(27, 101, 153, 0.68)';
+            ctx.strokeStyle = isDarkCanvas
+              ? 'rgba(244, 196, 98, 0.80)'
+              : 'rgba(27, 101, 153, 0.68)';
             ctx.stroke();
           }
         }
 
         ctx.font = `${isActive || highContrast ? 700 : 600} ${fontSize.toFixed(1)}px Inter, -apple-system, sans-serif`;
         if (highContrast) {
-          ctx.fillStyle = isActive ? '#FFF9E8' : isNight ? '#F4EFE4' : '#111A24';
+          ctx.fillStyle = isActive ? '#FFF9E8' : isDarkCanvas ? '#F4EFE4' : '#111A24';
         } else {
-          ctx.fillStyle = isNight
+          ctx.fillStyle = isDarkCanvas
             ? isActive
               ? '#FFE9B3'
               : '#D4E0F5'
@@ -252,9 +241,9 @@ export class NumbersOverlay {
     if (this.selectionBox) {
       const b = this.selectionBox;
       ctx.save();
-      ctx.fillStyle = isNight ? 'rgba(240, 190, 91, 0.14)' : 'rgba(27, 101, 153, 0.12)';
+      ctx.fillStyle = isDarkCanvas ? 'rgba(240, 190, 91, 0.14)' : 'rgba(27, 101, 153, 0.12)';
       ctx.fillRect(b.x, b.y, b.w, b.h);
-      ctx.strokeStyle = isNight ? '#F5CC70' : '#1B6599';
+      ctx.strokeStyle = isDarkCanvas ? '#F5CC70' : '#1B6599';
       ctx.lineWidth = 2;
       ctx.setLineDash([7, 4]);
       ctx.strokeRect(b.x, b.y, b.w, b.h);
@@ -280,7 +269,7 @@ export class NumbersOverlay {
         ctx.globalAlpha = Math.max(0, alpha);
         ctx.beginPath();
         ctx.roundRect(h.x - 19, py - 12, 38, 24, 12);
-        ctx.fillStyle = isNight ? 'rgba(20, 28, 46, 0.94)' : 'rgba(255, 252, 245, 0.96)';
+        ctx.fillStyle = isDarkCanvas ? 'rgba(20, 28, 46, 0.94)' : 'rgba(255, 252, 245, 0.96)';
         ctx.fill();
         ctx.lineWidth = 1.6;
         ctx.strokeStyle = h.colorHex;
@@ -294,7 +283,7 @@ export class NumbersOverlay {
         ctx.font = '700 11.5px Inter, system-ui, sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = isNight ? '#F4EEE1' : '#1E2936';
+        ctx.fillStyle = isDarkCanvas ? '#F4EEE1' : '#1E2936';
         ctx.fillText(String(h.numberId), h.x - 1, py + 0.5);
         ctx.restore();
       }

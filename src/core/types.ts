@@ -12,11 +12,41 @@ export type RgbColor = readonly [number, number, number];
 
 export type AmbientKey = 'sea' | 'village' | 'foliage' | 'lanterns';
 
-export type GameMode = 'atelier' | 'flujo' | 'bruma';
+export type PaintingTechnique =
+  | 'watercolor'
+  | 'impasto'
+  | 'stained_glass'
+  | 'kintsugi'
+  | 'chalk_dark'
+  | 'pointillism';
+
+export type DifficultyLevel = 1 | 2 | 3 | 4 | 5;
 
 export type ArtworkCategoryGroup = 'paisajes-reales' | 'paisajes-ficticios' | 'arquitectura';
 
 export type AtmosphereId = 'noon' | 'sunset' | 'night' | 'dawn';
+
+export interface TechniqueDef {
+  readonly id: PaintingTechnique;
+  readonly shaderIndex: number;
+  readonly name: string;
+  readonly shortName: string;
+  readonly description: string;
+  readonly unlockable: boolean;
+  readonly fillDurationScale: number;
+  readonly darkCanvas: boolean;
+  readonly accentHex: string;
+}
+
+export interface DifficultyDef {
+  readonly level: DifficultyLevel;
+  readonly name: string;
+  readonly shortName: string;
+  readonly description: string;
+  readonly gridCols: number;
+  readonly gridRows: number;
+  readonly maxRelativeZoom: number;
+}
 
 export interface AtmosphereDef {
   readonly id: AtmosphereId;
@@ -33,16 +63,6 @@ export interface AtmosphereDef {
   readonly params: readonly [number, number, number, number];
 }
 
-export interface FlujoMetrics {
-  readonly harmony: number;
-  readonly resonanceCharge: number;
-  readonly resonanceReady: boolean;
-  readonly resonanceArmed: boolean;
-  readonly streak: number;
-  readonly peakStreak: number;
-  readonly precisionPct: number;
-}
-
 export interface CompassTarget {
   readonly regionId: number;
   readonly u: number;
@@ -56,31 +76,29 @@ export interface UserPreferences {
   readonly highContrastNumbers: boolean;
   readonly onboardingDismissed: boolean;
   readonly lastArtworkId: string;
-  readonly lastMode: GameMode;
+  readonly lastTechnique: PaintingTechnique;
+  readonly lastDifficulty: DifficultyLevel;
   readonly lastAtmosphere: AtmosphereId;
 }
 
 export interface SavedProgress {
-  readonly version: 2;
+  readonly version: 3;
   readonly artworkId: string;
-  readonly mode: GameMode;
+  readonly difficulty: DifficultyLevel;
+  readonly technique: PaintingTechnique;
   readonly strokes: ReadonlyArray<StrokeRecord>;
   readonly activeNumberId: number;
   readonly completed: boolean;
   readonly updatedAt: number;
 }
 
-export interface FlujoBestRecord {
-  readonly peakStreak: number;
-  readonly precisionPct: number;
-}
-
 export interface UnlockData {
-  readonly version: 1;
+  readonly version: 2;
   readonly completedArtworkIds: ReadonlyArray<string>;
+  readonly completedDifficulties: Readonly<Record<string, ReadonlyArray<DifficultyLevel>>>;
+  readonly completedTechniques: Readonly<Record<string, ReadonlyArray<PaintingTechnique>>>;
   readonly sunHoursUnlocked: boolean;
   readonly previewUnlocked: boolean;
-  readonly flujoBest: Readonly<Record<string, FlujoBestRecord>>;
 }
 
 export interface MaterialDef {
@@ -95,7 +113,7 @@ export interface MaterialDef {
   readonly fillDurationMs: number;
 }
 
-/** Color individual dentro de la paleta rica de una obra realista (24–36 tonos). */
+/** Color individual dentro de la paleta de una obra realista (16–66 tonos según nivel). */
 export interface ArtworkColorDef {
   readonly numberId: number;
   readonly name: string;
@@ -135,6 +153,7 @@ export interface BuiltArtwork {
   readonly title: string;
   readonly category: string;
   readonly styleLabel: string;
+  readonly difficulty: DifficultyLevel;
   readonly width: number;
   readonly height: number;
   readonly aspectRatio: number;
@@ -151,16 +170,20 @@ export interface BuiltArtwork {
   readonly palette: ReadonlyArray<ArtworkColorDef>;
 }
 
+export interface ArtworkLevelMeta {
+  readonly colorCount: number;
+  readonly regionCount: number;
+}
+
 export interface ArtworkSummary {
   readonly id: string;
   readonly title: string;
   readonly category: string;
   readonly categoryGroup: ArtworkCategoryGroup;
   readonly styleLabel: string;
-  readonly colorCount: number;
-  readonly regionCount: number;
   readonly thumbUrl: string;
-  readonly load: () => Promise<BuiltArtwork>;
+  readonly levels: Readonly<Record<DifficultyLevel, ArtworkLevelMeta>>;
+  readonly load: (difficulty: DifficultyLevel) => Promise<BuiltArtwork>;
 }
 
 export interface RegionPaintEntry {
@@ -220,14 +243,8 @@ export interface AppEvents {
   activeNumberChanged: number;
   focusRectChanged: FocusRect | null;
   paletteFilterChanged: boolean;
-  modeChanged: GameMode;
+  techniqueChanged: PaintingTechnique;
   atmosphereChanged: AtmosphereId;
-  flujoUpdated: FlujoMetrics;
-  resonanceTriggered: {
-    readonly u: number;
-    readonly v: number;
-    readonly count: number;
-  };
   compassTriggered: CompassTarget;
   unlocksChanged: UnlockData;
   preferencesChanged: UserPreferences;

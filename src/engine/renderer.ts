@@ -1,17 +1,13 @@
 import type { PaintState } from '../core/state';
 import type { BuiltArtwork } from '../core/types';
 import { getAtmosphere } from '../materials/atmospheres';
-import {
-  OVERLAY_EFFECTS_FRAGMENT_SHADER,
-  PAINT_FRAGMENT_SHADER,
-  SHARED_VERTEX_SHADER,
-} from '../materials/shaders';
-import type { RippleState } from '../modes/flujoMode';
+import { PAINT_FRAGMENT_SHADER, SHARED_VERTEX_SHADER } from '../materials/shaders';
+import { getTechnique } from '../materials/techniques';
 import type { Camera2D } from './camera';
 
 const STATE_TEX_WIDTH = 2048;
-const STATE_TEX_HEIGHT = 3;
-const BRUMA_RADIUS = 0.2;
+const STATE_ROWS_PER_FIELD = 4;
+const STATE_TEX_HEIGHT = STATE_ROWS_PER_FIELD * 3; // 12 filas -> hasta 8.191 regiones
 
 function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type);
@@ -57,7 +53,6 @@ export class WebGL2PaintRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly gl: WebGL2RenderingContext;
   private readonly paintProgram: WebGLProgram;
-  private readonly effectsProgram: WebGLProgram;
   private readonly vao: WebGLVertexArrayObject;
   private readonly stateTex: WebGLTexture;
   private readonly stateData: Float32Array;
@@ -79,32 +74,16 @@ export class WebGL2PaintRenderer {
     time: WebGLUniformLocation | null;
     reducedMotion: WebGLUniformLocation | null;
     exportMode: WebGLUniformLocation | null;
+    technique: WebGLUniformLocation | null;
     deskColor: WebGLUniformLocation | null;
     paperColor: WebGLUniformLocation | null;
     lineColor: WebGLUniformLocation | null;
     atmTint: WebGLUniformLocation | null;
     atmParams: WebGLUniformLocation | null;
-    brumaActive: WebGLUniformLocation | null;
-    brumaRadius: WebGLUniformLocation | null;
     artTex: WebGLUniformLocation | null;
     idMap: WebGLUniformLocation | null;
     linesTex: WebGLUniformLocation | null;
     regionState: WebGLUniformLocation | null;
-  };
-
-  private readonly effectsUniforms: {
-    viewport: WebGLUniformLocation | null;
-    artworkAspect: WebGLUniformLocation | null;
-    camera: WebGLUniformLocation | null;
-    pointerUv: WebGLUniformLocation | null;
-    time: WebGLUniformLocation | null;
-    reducedMotion: WebGLUniformLocation | null;
-    paperColor: WebGLUniformLocation | null;
-    brumaActive: WebGLUniformLocation | null;
-    brumaRadius: WebGLUniformLocation | null;
-    rippleActive: WebGLUniformLocation | null;
-    rippleOrigin: WebGLUniformLocation | null;
-    rippleProgress: WebGLUniformLocation | null;
   };
 
   constructor(canvas: HTMLCanvasElement, artwork: BuiltArtwork) {
@@ -128,7 +107,6 @@ export class WebGL2PaintRenderer {
     this.gl = gl;
 
     this.paintProgram = createProgram(gl, SHARED_VERTEX_SHADER, PAINT_FRAGMENT_SHADER);
-    this.effectsProgram = createProgram(gl, SHARED_VERTEX_SHADER, OVERLAY_EFFECTS_FRAGMENT_SHADER);
 
     const vao = gl.createVertexArray();
     if (!vao) throw new Error('No se pudo crear VAO WebGL2.');
@@ -142,32 +120,16 @@ export class WebGL2PaintRenderer {
       time: gl.getUniformLocation(this.paintProgram, 'uTime'),
       reducedMotion: gl.getUniformLocation(this.paintProgram, 'uReducedMotion'),
       exportMode: gl.getUniformLocation(this.paintProgram, 'uExportMode'),
+      technique: gl.getUniformLocation(this.paintProgram, 'uTechnique'),
       deskColor: gl.getUniformLocation(this.paintProgram, 'uDeskColor'),
       paperColor: gl.getUniformLocation(this.paintProgram, 'uPaperColor'),
       lineColor: gl.getUniformLocation(this.paintProgram, 'uLineColor'),
       atmTint: gl.getUniformLocation(this.paintProgram, 'uAtmTint'),
       atmParams: gl.getUniformLocation(this.paintProgram, 'uAtmParams'),
-      brumaActive: gl.getUniformLocation(this.paintProgram, 'uBrumaActive'),
-      brumaRadius: gl.getUniformLocation(this.paintProgram, 'uBrumaRadius'),
       artTex: gl.getUniformLocation(this.paintProgram, 'uArtTex'),
       idMap: gl.getUniformLocation(this.paintProgram, 'uIdMap'),
       linesTex: gl.getUniformLocation(this.paintProgram, 'uLinesTex'),
       regionState: gl.getUniformLocation(this.paintProgram, 'uRegionState'),
-    };
-
-    this.effectsUniforms = {
-      viewport: gl.getUniformLocation(this.effectsProgram, 'uViewport'),
-      artworkAspect: gl.getUniformLocation(this.effectsProgram, 'uArtworkAspect'),
-      camera: gl.getUniformLocation(this.effectsProgram, 'uCamera'),
-      pointerUv: gl.getUniformLocation(this.effectsProgram, 'uPointerUv'),
-      time: gl.getUniformLocation(this.effectsProgram, 'uTime'),
-      reducedMotion: gl.getUniformLocation(this.effectsProgram, 'uReducedMotion'),
-      paperColor: gl.getUniformLocation(this.effectsProgram, 'uPaperColor'),
-      brumaActive: gl.getUniformLocation(this.effectsProgram, 'uBrumaActive'),
-      brumaRadius: gl.getUniformLocation(this.effectsProgram, 'uBrumaRadius'),
-      rippleActive: gl.getUniformLocation(this.effectsProgram, 'uRippleActive'),
-      rippleOrigin: gl.getUniformLocation(this.effectsProgram, 'uRippleOrigin'),
-      rippleProgress: gl.getUniformLocation(this.effectsProgram, 'uRippleProgress'),
     };
 
     this.stateData = new Float32Array(STATE_TEX_WIDTH * STATE_TEX_HEIGHT * 4);
@@ -238,7 +200,6 @@ export class WebGL2PaintRenderer {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
-    // Pintura realista original (LINEAR para nitidez en zoom).
     const artTex = gl.createTexture();
     if (!artTex) throw new Error('No se pudo crear textura uArtTex.');
     gl.bindTexture(gl.TEXTURE_2D, artTex);
@@ -249,7 +210,6 @@ export class WebGL2PaintRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     this.artTex = artTex;
 
-    // ID-Map sin pérdida (NEAREST obligatorio).
     const idMapTex = gl.createTexture();
     if (!idMapTex) throw new Error('No se pudo crear textura uIdMap.');
     gl.bindTexture(gl.TEXTURE_2D, idMapTex);
@@ -270,7 +230,6 @@ export class WebGL2PaintRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     this.idMapTex = idMapTex;
 
-    // Contornos blancos anti-aliased sobre alfa.
     const linesTex = gl.createTexture();
     if (!linesTex) throw new Error('No se pudo crear textura uLinesTex.');
     gl.bindTexture(gl.TEXTURE_2D, linesTex);
@@ -302,7 +261,7 @@ export class WebGL2PaintRenderer {
   private syncStateTexture(state: PaintState, nowMs: number): void {
     const gl = this.gl;
     if (!state.hasActiveAnimations(nowMs)) return;
-    state.writeStateTexture(this.stateData, STATE_TEX_WIDTH, nowMs);
+    state.writeStateTexture(this.stateData, STATE_TEX_WIDTH, STATE_ROWS_PER_FIELD, nowMs);
     gl.bindTexture(gl.TEXTURE_2D, this.stateTex);
     gl.texSubImage2D(
       gl.TEXTURE_2D,
@@ -323,14 +282,13 @@ export class WebGL2PaintRenderer {
     pointerUv: readonly [number, number],
     timeSec: number,
     nowMs: number,
-    ripple?: RippleState,
   ): void {
     const gl = this.gl;
     if (!this.artTex || !this.idMapTex || !this.linesTex) return;
 
     this.syncStateTexture(state, nowMs);
     const atm = getAtmosphere(state.atmosphere);
-    const isBruma = state.gameMode === 'bruma' && !state.isCompleted && !state.timelapseActive;
+    const tech = getTechnique(state.technique);
 
     gl.bindVertexArray(this.vao);
     gl.disable(gl.BLEND);
@@ -352,6 +310,7 @@ export class WebGL2PaintRenderer {
     gl.uniform1f(this.paintUniforms.time, timeSec);
     gl.uniform1f(this.paintUniforms.reducedMotion, state.reducedMotion ? 1.0 : 0.0);
     gl.uniform1f(this.paintUniforms.exportMode, 0.0);
+    gl.uniform1i(this.paintUniforms.technique, tech.shaderIndex);
     gl.uniform3f(this.paintUniforms.deskColor, atm.deskRgb[0], atm.deskRgb[1], atm.deskRgb[2]);
     gl.uniform3f(this.paintUniforms.paperColor, atm.paperRgb[0], atm.paperRgb[1], atm.paperRgb[2]);
     gl.uniform3f(this.paintUniforms.lineColor, atm.lineRgb[0], atm.lineRgb[1], atm.lineRgb[2]);
@@ -363,32 +322,8 @@ export class WebGL2PaintRenderer {
       atm.params[2],
       atm.params[3],
     );
-    gl.uniform1f(this.paintUniforms.brumaActive, isBruma ? 1.0 : 0.0);
-    gl.uniform1f(this.paintUniforms.brumaRadius, BRUMA_RADIUS);
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-    // Pase opcional de efectos (neblina de Bruma / onda de Gota de Resonancia).
-    const rippleActive = Boolean(ripple?.active);
-    if (isBruma || rippleActive) {
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.useProgram(this.effectsProgram);
-      gl.uniform2f(this.effectsUniforms.viewport, this.cssWidth, this.cssHeight);
-      gl.uniform1f(this.effectsUniforms.artworkAspect, this.artworkAspect);
-      gl.uniform3f(this.effectsUniforms.camera, camera.state.x, camera.state.y, camera.state.zoom);
-      gl.uniform2f(this.effectsUniforms.pointerUv, pointerUv[0], pointerUv[1]);
-      gl.uniform1f(this.effectsUniforms.time, timeSec);
-      gl.uniform1f(this.effectsUniforms.reducedMotion, state.reducedMotion ? 1.0 : 0.0);
-      gl.uniform3f(this.effectsUniforms.paperColor, atm.paperRgb[0], atm.paperRgb[1], atm.paperRgb[2]);
-      gl.uniform1f(this.effectsUniforms.brumaActive, isBruma ? 1.0 : 0.0);
-      gl.uniform1f(this.effectsUniforms.brumaRadius, BRUMA_RADIUS);
-      gl.uniform1f(this.effectsUniforms.rippleActive, rippleActive ? 1.0 : 0.0);
-      gl.uniform2f(this.effectsUniforms.rippleOrigin, ripple?.u ?? 0.5, ripple?.v ?? 0.5);
-      gl.uniform1f(this.effectsUniforms.rippleProgress, ripple?.progress ?? 0.0);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.disable(gl.BLEND);
-    }
   }
 
   exportPostcardBlob(state: PaintState, timeSec: number, nowMs: number): Promise<Blob> {
@@ -400,6 +335,7 @@ export class WebGL2PaintRenderer {
     const width = state.artwork.width;
     const height = state.artwork.height;
     const atm = getAtmosphere(state.atmosphere);
+    const tech = getTechnique(state.technique);
 
     state.markDirty();
     this.syncStateTexture(state, nowMs);
@@ -447,6 +383,7 @@ export class WebGL2PaintRenderer {
       gl.uniform1f(this.paintUniforms.time, timeSec);
       gl.uniform1f(this.paintUniforms.reducedMotion, 1.0);
       gl.uniform1f(this.paintUniforms.exportMode, 1.0);
+      gl.uniform1i(this.paintUniforms.technique, tech.shaderIndex);
       gl.uniform3f(this.paintUniforms.deskColor, atm.deskRgb[0], atm.deskRgb[1], atm.deskRgb[2]);
       gl.uniform3f(this.paintUniforms.paperColor, atm.paperRgb[0], atm.paperRgb[1], atm.paperRgb[2]);
       gl.uniform3f(this.paintUniforms.lineColor, atm.lineRgb[0], atm.lineRgb[1], atm.lineRgb[2]);
@@ -458,8 +395,6 @@ export class WebGL2PaintRenderer {
         atm.params[2],
         atm.params[3],
       );
-      gl.uniform1f(this.paintUniforms.brumaActive, 0.0);
-      gl.uniform1f(this.paintUniforms.brumaRadius, BRUMA_RADIUS);
 
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
@@ -497,10 +432,17 @@ export class WebGL2PaintRenderer {
     ctx.font = 'italic 500 20px ui-serif, Georgia, Cambria, serif';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'bottom';
-    ctx.fillStyle = atm.uiTheme === 'dark' ? 'rgba(246, 236, 212, 0.85)' : 'rgba(255, 252, 245, 0.9)';
-    ctx.shadowColor = 'rgba(20, 26, 36, 0.45)';
+    ctx.fillStyle =
+      atm.uiTheme === 'dark' || tech.darkCanvas
+        ? 'rgba(246, 236, 212, 0.88)'
+        : 'rgba(255, 252, 245, 0.92)';
+    ctx.shadowColor = 'rgba(20, 26, 36, 0.5)';
     ctx.shadowBlur = 8;
-    ctx.fillText(`${state.artwork.title} · ${atm.shortName} · Paint Boost`, width - 26, height - 18);
+    ctx.fillText(
+      `${state.artwork.title} · ${tech.shortName} · Nv. ${state.artwork.difficulty} · ${atm.shortName}`,
+      width - 26,
+      height - 18,
+    );
     ctx.restore();
 
     return new Promise((resolve, reject) => {
@@ -520,6 +462,5 @@ export class WebGL2PaintRenderer {
     gl.deleteTexture(this.stateTex);
     gl.deleteVertexArray(this.vao);
     gl.deleteProgram(this.paintProgram);
-    gl.deleteProgram(this.effectsProgram);
   }
 }

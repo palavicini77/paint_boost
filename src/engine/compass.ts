@@ -29,8 +29,11 @@ export class CompassGuide {
     this.activeTarget = target;
 
     // Calcular zoom para que el radio inscrito ocupe al menos ~26 px en pantalla.
-    const neededZoomPx = (26 * state.artwork.height) / Math.max(3, region.inscribedRadiusPx);
-    const minRelZoom = Math.min(5.0, Math.max(1.7, neededZoomPx / Math.max(1, camera.baseFitZoom)));
+    const neededZoomPx = (26 * state.artwork.height) / Math.max(2.2, region.inscribedRadiusPx);
+    const minRelZoom = Math.min(
+      camera.maxRelativeZoom * 0.9,
+      Math.max(1.7, neededZoomPx / Math.max(1, camera.baseFitZoom)),
+    );
     camera.focusOnArtworkUv(region.labelU, region.labelV, minRelZoom);
 
     state.events.emit('compassTriggered', target);

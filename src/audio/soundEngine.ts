@@ -1,26 +1,23 @@
-import type { MaterialId } from '../core/types';
+import type { MaterialId, PaintingTechnique } from '../core/types';
 
 // Escala pentatónica mayor mediterránea (C4, D4, E4, G4, A4, C5, D5, E5).
 const SCALE_HZ: ReadonlyArray<number> = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25];
 
 /**
  * Motor de audio táctil procedural con Web Audio API.
- * Incluye firma sonora por material, brisa marina ambiental y capas musicales
- * adaptativas que responden al medidor de Armonía en modo Flujo.
+ * Ofrece firma sonora propia para cada una de las 6 técnicas de pintura,
+ * brisa marina ambiental y acordes de logro.
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private seaGain: GainNode | null = null;
-  private padGain: GainNode | null = null;
   private seaStarted = false;
   private seaWanted = false;
-  private padStarted = false;
-  private harmonyLevel = 0;
-  private arpStep = 0;
   private mutedValue = false;
   private lastPaintMs = 0;
+  private stepIdx = 0;
 
   get muted(): boolean {
     return this.mutedValue;
@@ -44,7 +41,7 @@ export class SoundEngine {
     masterGain.gain.value = this.mutedValue ? 0 : 0.42;
     masterGain.connect(ctx.destination);
 
-    // Buffer de ruido rosa suave para papel, cal y brisa marina.
+    // Buffer de ruido rosa suave para papel, espátula, tiza y brisa.
     const length = ctx.sampleRate * 2;
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -64,7 +61,6 @@ export class SoundEngine {
     this.noiseBuffer = buffer;
 
     if (this.seaWanted) this.startSeaBed();
-    if (this.harmonyLevel > 0.05) this.ensureHarmonyPad();
   }
 
   setMuted(muted: boolean): void {
@@ -89,51 +85,8 @@ export class SoundEngine {
     } else if (this.seaGain) {
       const now = this.ctx.currentTime;
       this.seaGain.gain.cancelScheduledValues(now);
-      this.seaGain.gain.setTargetAtTime(active ? 0.055 : 0.0, now, 0.9);
+      this.seaGain.gain.setTargetAtTime(active ? 0.045 : 0.0, now, 0.9);
     }
-  }
-
-  setHarmonyLevel(level: number): void {
-    const clamped = Math.max(0, Math.min(1, level));
-    this.harmonyLevel = clamped;
-    if (!this.ctx || !this.masterGain) return;
-    if (clamped > 0.05 && !this.padStarted) {
-      this.ensureHarmonyPad();
-    }
-    if (this.padGain) {
-      const now = this.ctx.currentTime;
-      this.padGain.gain.cancelScheduledValues(now);
-      this.padGain.gain.setTargetAtTime(clamped * 0.065, now, 0.55);
-    }
-  }
-
-  private ensureHarmonyPad(): void {
-    if (!this.ctx || !this.masterGain || this.padStarted) return;
-    const ctx = this.ctx;
-    const padGain = ctx.createGain();
-    padGain.gain.value = 0.0;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 620;
-
-    // Acorde suave abierto Cmaj9 como cama armónica en Flujo.
-    const freqs = [130.81, 196.0, 246.94, 293.66];
-    for (const freq of freqs) {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      const g = ctx.createGain();
-      g.gain.value = 0.25;
-      osc.connect(g);
-      g.connect(filter);
-      osc.start();
-    }
-
-    filter.connect(padGain);
-    padGain.connect(this.masterGain);
-    this.padGain = padGain;
-    this.padStarted = true;
   }
 
   private startSeaBed(): void {
@@ -165,7 +118,7 @@ export class SoundEngine {
 
     src.start();
     lfo.start();
-    seaGain.gain.setTargetAtTime(0.055, ctx.currentTime, 1.4);
+    seaGain.gain.setTargetAtTime(0.045, ctx.currentTime, 1.4);
 
     this.seaGain = seaGain;
     this.seaStarted = true;
@@ -190,7 +143,7 @@ export class SoundEngine {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(volume, start + 0.018);
+    gain.gain.exponentialRampToValueAtTime(volume, start + 0.014);
     gain.gain.exponentialRampToValueAtTime(0.0001, start + durationSec);
 
     osc.connect(gain);
@@ -215,7 +168,7 @@ export class SoundEngine {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + 0.025);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
 
     src.connect(filter);
@@ -225,70 +178,60 @@ export class SoundEngine {
     src.start(now, Math.random() * 0.8, durationSec + 0.04);
   }
 
-  playMaterialPaint(materialId: MaterialId, areaNorm: number): void {
+  playTechniquePaint(
+    technique: PaintingTechnique,
+    materialId: MaterialId,
+    areaNorm: number,
+  ): void {
     if (!this.ctx || this.mutedValue) return;
     const nowMs = performance.now();
     if (nowMs - this.lastPaintMs < 55) return;
     this.lastPaintMs = nowMs;
 
-    const sizeFactor = Math.max(0, Math.min(1, areaNorm * 14));
+    const sizeFactor = Math.max(0, Math.min(1, areaNorm * 16));
     const jitter = (Math.random() - 0.5) * 14;
+    const baseHz = SCALE_HZ[this.stepIdx % SCALE_HZ.length] ?? 329.63;
+    this.stepIdx++;
 
-    switch (materialId) {
-      case 'limewash':
-        this.playNoiseBurst(1600 - sizeFactor * 300, 1.4, 0.14 + sizeFactor * 0.08, 0.16);
-        this.playTone(SCALE_HZ[0] ?? 261.63, 0.16, 'sine', 0.04, 0, jitter);
+    switch (technique) {
+      case 'watercolor': {
+        const pitchOffset = materialId === 'aegean_watercolor' ? -40 : materialId === 'gold_leaf' ? 140 : 0;
+        this.playNoiseBurst(1350 - sizeFactor * 280, 1.8, 0.2 + sizeFactor * 0.08, 0.11);
+        this.playTone(Math.max(180, baseHz + pitchOffset), 0.26, 'sine', 0.07, 0, jitter);
         break;
-      case 'lime_shadow':
-        this.playNoiseBurst(920, 1.1, 0.2, 0.13);
-        this.playTone(SCALE_HZ[2] ?? 329.63, 0.26, 'sine', 0.055, 0, jitter);
+      }
+      case 'impasto': {
+        // Roce cálido y espeso de espátula sobre lienzo tensado.
+        this.playNoiseBurst(520 + (1 - sizeFactor) * 180, 0.85, 0.22 + sizeFactor * 0.06, 0.2);
+        this.playTone(185 + (1 - sizeFactor) * 55, 0.18, 'triangle', 0.065, 0, jitter);
         break;
-      case 'aegean_watercolor':
-        this.playTone(340 - sizeFactor * 80, 0.28, 'sine', 0.11, 0, jitter);
-        this.playNoiseBurst(1200, 2.2, 0.26, 0.09);
+      }
+      case 'stained_glass': {
+        // Campana cristalina de vidrio encajando en plomo.
+        const glassHz = baseHz * 1.5;
+        this.playTone(glassHz, 0.34, 'sine', 0.08, 0, jitter * 0.4);
+        this.playTone(glassHz * 2.0, 0.18, 'sine', 0.032, 0.015);
         break;
-      case 'terracotta_oil':
-        this.playNoiseBurst(540, 0.9, 0.22, 0.18);
-        this.playTone(196 + (1 - sizeFactor) * 45, 0.22, 'triangle', 0.08, 0, jitter);
+      }
+      case 'kintsugi': {
+        // Trazo seco en papel washi + timbre dorado sutil.
+        this.playNoiseBurst(1900, 1.5, 0.12, 0.1);
+        this.playTone(baseHz * 2.0, 0.46, 'sine', 0.065, 0.01, jitter * 0.3);
         break;
-      case 'ceramic_glaze':
-        this.playTone(SCALE_HZ[5] ?? 523.25, 0.22, 'sine', 0.09, 0, jitter);
-        this.playTone((SCALE_HZ[5] ?? 523.25) * 1.5, 0.12, 'sine', 0.035, 0.02);
+      }
+      case 'chalk_dark': {
+        // Fricción aterciopelada de tiza pastel sobre pizarra.
+        this.playNoiseBurst(2400 - sizeFactor * 400, 1.3, 0.18, 0.14);
+        this.playTone(baseHz, 0.22, 'triangle', 0.04, 0, jitter);
         break;
-      case 'bougainvillea':
-        this.playNoiseBurst(2100, 1.8, 0.12, 0.1);
-        this.playTone(SCALE_HZ[4] ?? 440, 0.22, 'triangle', 0.06, 0, jitter);
+      }
+      case 'pointillism': {
+        // Micro-pizzicato rítmico y ligero.
+        this.playTone(baseHz * 1.25, 0.09, 'triangle', 0.085, 0, jitter * 0.5);
+        this.playTone(baseHz * 2.5, 0.07, 'sine', 0.04, 0.045, jitter * 0.5);
         break;
-      case 'olive_foliage':
-        this.playNoiseBurst(1350, 1.3, 0.18, 0.12);
-        this.playTone(SCALE_HZ[3] ?? 392, 0.24, 'sine', 0.055, 0, jitter);
-        break;
-      case 'gold_leaf':
-        this.playTone(SCALE_HZ[7] ?? 659.25, 0.52, 'sine', 0.1, 0, jitter * 0.5);
-        this.playTone((SCALE_HZ[7] ?? 659.25) * 2.0, 0.3, 'sine', 0.04, 0.02);
-        break;
-    }
-
-    // Capa musical adaptativa en modo Flujo según nivel de Armonía.
-    if (this.harmonyLevel > 0.28) {
-      const noteIdx = this.arpStep % SCALE_HZ.length;
-      this.arpStep++;
-      const freq = SCALE_HZ[noteIdx] ?? 392;
-      // Guitarra/cuerda suave desde Armonía media.
-      this.playTone(freq, 0.48, 'triangle', 0.035 + this.harmonyLevel * 0.04, 0.03);
-      // Armónicos de marimba en Armonía alta.
-      if (this.harmonyLevel > 0.65) {
-        this.playTone(freq * 2, 0.36, 'sine', 0.032, 0.09);
       }
     }
-  }
-
-  playResonanceDrop(): void {
-    this.playTone(196.0, 1.35, 'sine', 0.16, 0);
-    const cascade = [329.63, 392.0, 523.25, 659.25, 783.99, 1046.5];
-    cascade.forEach((hz, i) => {
-      this.playTone(hz, 0.85, i % 2 === 0 ? 'sine' : 'triangle', 0.07, 0.05 + i * 0.055);
-    });
   }
 
   playCompassPing(): void {
@@ -300,19 +243,6 @@ export class SoundEngine {
     this.playTone(SCALE_HZ[3] ?? 392, 0.42, 'sine', 0.09, 0);
     this.playTone(SCALE_HZ[5] ?? 523.25, 0.48, 'sine', 0.09, 0.07);
     this.playTone(SCALE_HZ[7] ?? 659.25, 0.65, 'sine', 0.08, 0.14);
-  }
-
-  playLayerComplete(layerIndex: number): void {
-    const base = Math.max(0, Math.min(3, layerIndex - 1));
-    const notes = [
-      SCALE_HZ[base],
-      SCALE_HZ[base + 2],
-      SCALE_HZ[base + 4],
-      (SCALE_HZ[base] ?? 261.63) * 2,
-    ];
-    notes.forEach((hz, i) => {
-      this.playTone(hz ?? 329.63, 0.85, 'sine', 0.09, i * 0.09);
-    });
   }
 
   playArtworkComplete(): void {
@@ -328,10 +258,8 @@ export class SoundEngine {
       this.ctx = null;
       this.masterGain = null;
       this.seaGain = null;
-      this.padGain = null;
       this.noiseBuffer = null;
       this.seaStarted = false;
-      this.padStarted = false;
     }
   }
 }
