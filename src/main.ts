@@ -248,6 +248,20 @@ async function bootstrap(): Promise<void> {
     flujo.toggleArmResonance();
   };
 
+  const reframeAll = (): void => {
+    state.setFocusRect(null);
+    state.setFilterPaletteToView(false);
+    camera.reframe();
+  };
+
+  const handleEyedropperPick = (numberId: number): void => {
+    const color = state.artwork.palette.find((c) => c.numberId === numberId);
+    sound.playCompassPing();
+    if (color) {
+      hud.showToast(`Cuentagotas · ${color.numberId} ${color.name}`);
+    }
+  };
+
   const controller = new PaintController(
     glCanvas,
     state,
@@ -260,6 +274,8 @@ async function bootstrap(): Promise<void> {
       onToggleMute: toggleMute,
       onTriggerCompass: triggerCompass,
       onToggleResonance: toggleResonance,
+      onReframe: reframeAll,
+      onEyedropperPick: handleEyedropperPick,
     },
   );
 
@@ -330,6 +346,7 @@ async function bootstrap(): Promise<void> {
     onToggleMute: toggleMute,
     onTriggerCompass: triggerCompass,
     onToggleResonance: toggleResonance,
+    onReframe: reframeAll,
     onReplayTimelapse: () => {
       timelapse.start(performance.now());
     },
@@ -381,6 +398,7 @@ async function bootstrap(): Promise<void> {
     renderer.render(state, camera, controller.pointerUv, simTimeSec, nowMs, ripple);
     ambient.render(state, camera, controller.pointerNorm, simTimeSec);
     overlay.render(state, camera, compass, controller.pointerUv, nowMs);
+    hud.updateViewportIndicator(camera.getVisibleArtworkRect());
 
     window.requestAnimationFrame(frame);
   };

@@ -190,10 +190,31 @@ export interface CameraState {
   zoom: number;
 }
 
-export type ToolMode = 'paint' | 'pan';
+export type ToolMode = 'paint' | 'pan' | 'boxZoom';
+
+export interface FocusRect {
+  readonly minU: number;
+  readonly minV: number;
+  readonly maxU: number;
+  readonly maxV: number;
+  readonly label?: string;
+  readonly zoneIndex?: number;
+}
+
+export interface ZoneProgress {
+  readonly index: number;
+  readonly col: number;
+  readonly row: number;
+  readonly rect: FocusRect;
+  readonly painted: number;
+  readonly total: number;
+  readonly ratio: number;
+}
 
 export interface AppEvents {
   activeNumberChanged: number;
+  focusRectChanged: FocusRect | null;
+  paletteFilterChanged: boolean;
   modeChanged: GameMode;
   atmosphereChanged: AtmosphereId;
   flujoUpdated: FlujoMetrics;

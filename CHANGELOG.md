@@ -6,6 +6,15 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+### Added
+- **Pulido de UX editorial, paleta lateral *slim* y trabajo por zonas:**
+  - **Miniatura de referencia fija (no ampliable)** en la esquina inferior izquierda con rectángulo dorado sincronizado al encuadre, opción de ocultar y ocultamiento automático en modo *Bruma*.
+  - **Enfoque por zonas / bloques:** cuadrícula sugerida **3×2** con `%` por bloque y botón *Siguiente zona* sobre la miniatura, además de herramienta **Enmarcar área (`Z`)** para arrastrar un rectángulo libre y hacer zoom exacto sobre cualquier sector (con velo suave fuera del área enfocada).
+  - **Paleta lateral vertical *slim* (Opción A)** (`src/ui/hud.ts`, `src/ui/styles.css`): pastillas compactas de `36×36 px` a la derecha con micro-barra de progreso, tooltip editorial lateral, colores completados al final y **filtro "Solo en vista/zona"**.
+  - **Iconos SVG minimalistas** (`src/ui/icons.ts`) en la barra superior para reducir ruido visual.
+  - **Cuentagotas rápido (`Alt + clic`)** para seleccionar al instante el color de cualquier celda.
+  - **Micro-aviso fugaz junto al cursor** al tocar una celda sin pintar de otro número.
+
 ### Changed
 - **Pivote a Obras Realistas (Opción A) y mejora de legibilidad:**
   - Reemplazadas las escenas geométricas procedurales por pinturas realistas reveladas en GPU (`uArtTex`), con paletas ricas de **26–28 colores** desacopladas de las familias de material/audio.

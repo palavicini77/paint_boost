@@ -2,6 +2,7 @@ import type {
   ArtworkSummary,
   AtmosphereId,
   FlujoMetrics,
+  FocusRect,
   GameMode,
   UnlockData,
   UserPreferences,
@@ -9,9 +10,9 @@ import type {
 import type { PaintState } from '../core/state';
 import type { Camera2D } from '../engine/camera';
 import { ATMOSPHERES } from '../materials/atmospheres';
+import { ICONS, type IconName } from './icons';
 
-const RING_RADIUS = 22;
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+const RING_MIN_VISIBLE = 0;
 
 function isDarkHex(hex: string): boolean {
   const clean = hex.replace('#', '');
@@ -23,8 +24,8 @@ function isDarkHex(hex: string): boolean {
 
 interface SwatchRefs {
   button: HTMLButtonElement;
-  ringFg: SVGCircleElement;
-  core: HTMLSpanElement;
+  numEl: HTMLSpanElement;
+  fillEl: HTMLDivElement;
 }
 
 export interface HudCallbacks {
@@ -35,6 +36,7 @@ export interface HudCallbacks {
   onToggleMute: () => boolean;
   onTriggerCompass: () => void;
   onToggleResonance: () => void;
+  onReframe: () => void;
   onReplayTimelapse: () => void;
   onSkipTimelapse: () => void;
   onExportPostcard: () => Promise<void>;
@@ -49,7 +51,10 @@ const MODE_LABELS: ReadonlyArray<{ readonly id: GameMode; readonly label: string
 ];
 
 /**
- * Interfaz editorial adaptada a obras realistas con paletas ricas (24–36 tonos).
+ * HUD editorial con:
+ * - Barra superior icónica minimalista.
+ * - Paleta lateral vertical SLIM (Opción A) con filtro "Solo en vista/zona" y tooltip lateral.
+ * - Miniatura fija de referencia a color (NO ampliable) con indicador de encuadre y zonas 3×2.
  */
 export class HudController {
   private readonly root: HTMLElement;
@@ -65,25 +70,34 @@ export class HudController {
   private readonly modeButtons = new Map<GameMode, HTMLButtonElement>();
   private readonly percentEl: HTMLSpanElement;
   private readonly countEl: HTMLSpanElement;
-  private readonly styleLabelEl: HTMLSpanElement;
-  private readonly activeMatNameEl: HTMLElement;
-  private readonly activeMatCountEl: HTMLSpanElement;
-  private readonly hintEl: HTMLSpanElement;
+
   private readonly paintModeBtn: HTMLButtonElement;
   private readonly panModeBtn: HTMLButtonElement;
+  private readonly boxZoomBtn: HTMLButtonElement;
   private readonly guideBtn: HTMLButtonElement;
   private readonly atmosphereBtn: HTMLButtonElement;
   private readonly settingsBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
-  private readonly chapterToast: HTMLDivElement;
-  private readonly completionBanner: HTMLDivElement;
-  private readonly completionText: HTMLSpanElement;
-  private readonly completionStats: HTMLSpanElement;
-  private readonly exportBtn: HTMLButtonElement;
-  private readonly timelapseBar: HTMLDivElement;
-  private readonly timelapseFill: HTMLDivElement;
-  private readonly showHudFab: HTMLButtonElement;
+
+  private readonly railFilterBtn: HTMLButtonElement;
+  private readonly railFilterCountEl: HTMLSpanElement;
   private readonly dock: HTMLDivElement;
+  private readonly railTooltip: HTMLDivElement;
+
+  private readonly refCard: HTMLDivElement;
+  private readonly refImg: HTMLImageElement;
+  private readonly refViewportBox: HTMLDivElement;
+  private readonly refZonesGrid: HTMLDivElement;
+  private readonly refZonesBtn: HTMLButtonElement;
+  private readonly refRestoreChip: HTMLButtonElement;
+  private readonly zoneButtons: HTMLButtonElement[] = [];
+  private refHiddenByUser = false;
+  private zonesGridOpen = false;
+
+  private readonly metaDot: HTMLSpanElement;
+  private readonly activeMatNameEl: HTMLElement;
+  private readonly activeMatCountEl: HTMLSpanElement;
+  private readonly zoneChip: HTMLButtonElement;
 
   private readonly flujoStrip: HTMLDivElement;
   private readonly harmonyFill: HTMLDivElement;
@@ -99,11 +113,21 @@ export class HudController {
   private readonly reducedMotionCheckbox: HTMLInputElement;
   private readonly highContrastCheckbox: HTMLInputElement;
 
+  private readonly chapterToast: HTMLDivElement;
+  private readonly completionBanner: HTMLDivElement;
+  private readonly completionText: HTMLSpanElement;
+  private readonly completionStats: HTMLSpanElement;
+  private readonly exportBtn: HTMLButtonElement;
+  private readonly timelapseBar: HTMLDivElement;
+  private readonly timelapseFill: HTMLDivElement;
+  private readonly showHudFab: HTMLButtonElement;
+
   private readonly swatches = new Map<number, SwatchRefs>();
   private unsubscribers: Array<() => void> = [];
   private toastTimer: number | null = null;
   private completionShown = false;
   private lastFlujoMetrics: FlujoMetrics | null = null;
+  private lastVisibleKey = '';
 
   constructor(
     root: HTMLElement,
@@ -122,7 +146,9 @@ export class HudController {
     this.unlocks = unlocks;
     this.callbacks = callbacks;
 
-    // Barra superior.
+    // -----------------------------------------------------------------------
+    // 1. Barra superior
+    // -----------------------------------------------------------------------
     const topBar = document.createElement('div');
     topBar.className = 'hud-top hud-chrome';
 
@@ -133,7 +159,6 @@ export class HudController {
     titleGroup.className = 'brand-title-group';
     this.kickerEl = document.createElement('span');
     this.kickerEl.className = 'brand-kicker';
-    this.kickerEl.textContent = state.artwork.category;
 
     this.artworkSelect = document.createElement('select');
     this.artworkSelect.className = 'artwork-select';
@@ -150,7 +175,6 @@ export class HudController {
     });
     titleGroup.append(this.kickerEl, this.artworkSelect);
 
-    // Selector de modo (Atelier / Flujo / Bruma).
     const modeSwitch = document.createElement('div');
     modeSwitch.className = 'mode-switch';
     modeSwitch.setAttribute('role', 'tablist');
@@ -179,45 +203,49 @@ export class HudController {
 
     brandBar.append(titleGroup, modeSwitch, progressPill);
 
-    // Barra de controles derecha.
+    // Barra de controles derecha con iconos SVG minimalistas.
     const controlsBar = document.createElement('div');
     controlsBar.className = 'hud-card controls-bar';
 
-    this.paintModeBtn = this.makeBtn('Pincel', 'Modo pintar (clic o arrastrar)', () => {
+    this.paintModeBtn = this.makeIconBtn('brush', 'Pincel (clic o arrastrar)', () => {
       this.state.setToolMode('paint');
     });
-    this.panModeBtn = this.makeBtn('Mover', 'Desplazar lienzo (o Espacio)', () => {
+    this.panModeBtn = this.makeIconBtn('hand', 'Mover lienzo (Espacio)', () => {
       this.state.setToolMode('pan');
     });
-    this.guideBtn = this.makeBtn('Guía', 'Localizar y acercar región pendiente (G)', () => {
+    this.boxZoomBtn = this.makeIconBtn('boxZoom', 'Enmarcar área para acercar (Z)', () => {
+      this.state.setToolMode(this.state.toolMode === 'boxZoom' ? 'paint' : 'boxZoom');
+    });
+    this.guideBtn = this.makeIconBtn('compass', 'Brújula guía (G)', () => {
       this.callbacks.onTriggerCompass();
     });
-    const zoomOutBtn = this.makeBtn('−', 'Alejar zoom', () => {
+    const zoomOutBtn = this.makeIconBtn('zoomOut', 'Alejar zoom (−)', () => {
       this.camera.zoomByFactor(1 / 1.2);
     });
-    const zoomInBtn = this.makeBtn('+', 'Acercar zoom', () => {
+    const zoomInBtn = this.makeIconBtn('zoomIn', 'Acercar zoom (+)', () => {
       this.camera.zoomByFactor(1.2);
     });
-    const reframeBtn = this.makeBtn('Encuadrar', 'Reencuadrar obra (R)', () => {
-      this.camera.reframe();
+    const reframeBtn = this.makeIconBtn('reframe', 'Ver cuadro completo (R)', () => {
+      this.callbacks.onReframe();
     });
-    this.atmosphereBtn = this.makeBtn('Luz', 'Horas del Sol (atmósferas)', () => {
+    this.atmosphereBtn = this.makeIconBtn('sun', 'Horas del Sol (atmósferas)', () => {
       this.togglePopover(this.atmPopover, this.settingsPopover);
     });
-    this.settingsBtn = this.makeBtn('Ajustes', 'Accesibilidad y preferencias', () => {
+    this.settingsBtn = this.makeIconBtn('sliders', 'Accesibilidad y ajustes', () => {
       this.togglePopover(this.settingsPopover, this.atmPopover);
     });
-    this.muteBtn = this.makeBtn('Audio', 'Silenciar o activar audio (M)', () => {
+    this.muteBtn = this.makeIconBtn('volumeOn', 'Silenciar o activar audio (M)', () => {
       const muted = this.callbacks.onToggleMute();
       this.syncMuteButton(muted);
     });
-    const resetBtn = this.makeBtn('Reiniciar', 'Reiniciar obra en este modo', () => {
+    const resetBtn = this.makeIconBtn('reset', 'Reiniciar obra en este modo', () => {
       this.callbacks.onResetArtwork();
     });
 
     controlsBar.append(
       this.paintModeBtn,
       this.panModeBtn,
+      this.boxZoomBtn,
       this.guideBtn,
       this.makeDivider(),
       zoomOutBtn,
@@ -232,7 +260,146 @@ export class HudController {
 
     topBar.append(brandBar, controlsBar);
 
-    // Popover: Horas del Sol.
+    // -----------------------------------------------------------------------
+    // 2. Riel lateral vertical SLIM de paleta (Opción A)
+    // -----------------------------------------------------------------------
+    const rail = document.createElement('aside');
+    rail.className = 'hud-card palette-rail hud-chrome';
+    rail.setAttribute('aria-label', 'Paleta de colores');
+
+    this.railFilterBtn = document.createElement('button');
+    this.railFilterBtn.type = 'button';
+    this.railFilterBtn.className = 'rail-filter-btn';
+    this.railFilterBtn.title = 'Filtrar solo colores presentes en tu zona o vista actual';
+    this.railFilterBtn.innerHTML = ICONS.filter;
+    this.railFilterCountEl = document.createElement('span');
+    this.railFilterCountEl.textContent = 'Todos';
+    this.railFilterBtn.append(this.railFilterCountEl);
+    this.railFilterBtn.addEventListener('click', () => {
+      this.state.setFilterPaletteToView(!this.state.filterPaletteToView);
+      this.lastVisibleKey = '';
+    });
+
+    const railDiv = document.createElement('span');
+    railDiv.className = 'palette-rail-divider';
+
+    this.dock = document.createElement('div');
+    this.dock.className = 'palette-dock';
+    this.dock.setAttribute('role', 'radiogroup');
+    this.dock.setAttribute('aria-label', 'Colores por número');
+
+    rail.append(this.railFilterBtn, railDiv, this.dock);
+
+    this.railTooltip = document.createElement('div');
+    this.railTooltip.className = 'rail-tooltip';
+    this.railTooltip.setAttribute('aria-hidden', 'true');
+
+    // -----------------------------------------------------------------------
+    // 3. Miniatura de referencia fija (no ampliable) + Zonas 3x2
+    // -----------------------------------------------------------------------
+    this.refCard = document.createElement('div');
+    this.refCard.className = 'hud-card ref-card hud-chrome';
+
+    const refHeader = document.createElement('div');
+    refHeader.className = 'ref-header';
+    const refLabel = document.createElement('span');
+    refLabel.className = 'ref-label';
+    refLabel.textContent = 'Guía';
+
+    const refActions = document.createElement('div');
+    refActions.className = 'ref-actions';
+
+    this.refZonesBtn = document.createElement('button');
+    this.refZonesBtn.type = 'button';
+    this.refZonesBtn.className = 'ref-mini-btn';
+    this.refZonesBtn.title = 'Mostrar bloques sugeridos (3×2)';
+    this.refZonesBtn.setAttribute('aria-label', 'Bloques sugeridos');
+    this.refZonesBtn.innerHTML = ICONS.zones;
+    this.refZonesBtn.addEventListener('click', () => {
+      this.zonesGridOpen = !this.zonesGridOpen;
+      this.refZonesGrid.hidden = !this.zonesGridOpen;
+      this.refZonesBtn.classList.toggle('is-active', this.zonesGridOpen);
+      this.syncZonesGrid();
+    });
+
+    const nextZoneBtn = document.createElement('button');
+    nextZoneBtn.type = 'button';
+    nextZoneBtn.className = 'ref-mini-btn';
+    nextZoneBtn.title = 'Siguiente zona pendiente';
+    nextZoneBtn.setAttribute('aria-label', 'Siguiente zona pendiente');
+    nextZoneBtn.innerHTML = ICONS.nextZone;
+    nextZoneBtn.addEventListener('click', () => {
+      const currentIdx = this.state.focusRect?.zoneIndex ?? -1;
+      const next = this.state.findNextIncompleteZone(currentIdx);
+      if (next) {
+        this.focusZone(next.rect);
+      } else {
+        this.showToast('Todas las zonas están completas');
+      }
+    });
+
+    const hideRefBtn = document.createElement('button');
+    hideRefBtn.type = 'button';
+    hideRefBtn.className = 'ref-mini-btn';
+    hideRefBtn.title = 'Ocultar miniatura guía';
+    hideRefBtn.setAttribute('aria-label', 'Ocultar miniatura guía');
+    hideRefBtn.innerHTML = ICONS.eyeOff;
+    hideRefBtn.addEventListener('click', () => {
+      this.refHiddenByUser = true;
+      this.syncRefVisibility();
+    });
+
+    refActions.append(this.refZonesBtn, nextZoneBtn, hideRefBtn);
+    refHeader.append(refLabel, refActions);
+
+    const refFrame = document.createElement('div');
+    refFrame.className = 'ref-frame';
+    this.refImg = document.createElement('img');
+    this.refImg.className = 'ref-img';
+    this.refImg.alt = 'Referencia a color de la obra';
+    this.refImg.draggable = false;
+
+    this.refViewportBox = document.createElement('div');
+    this.refViewportBox.className = 'ref-viewport-box';
+
+    this.refZonesGrid = document.createElement('div');
+    this.refZonesGrid.className = 'ref-zones-grid';
+    this.refZonesGrid.hidden = true;
+    for (let i = 0; i < 6; i++) {
+      const cell = document.createElement('button');
+      cell.type = 'button';
+      cell.className = 'ref-zone-cell';
+      cell.title = `Enfocar zona ${i + 1}`;
+      cell.addEventListener('click', () => {
+        const zones = this.state.getZoneProgressList();
+        const zone = zones[i];
+        if (!zone) return;
+        if (this.state.focusRect?.zoneIndex === i) {
+          this.callbacks.onReframe();
+        } else {
+          this.focusZone(zone.rect);
+        }
+      });
+      this.refZonesGrid.append(cell);
+      this.zoneButtons.push(cell);
+    }
+
+    refFrame.append(this.refImg, this.refViewportBox, this.refZonesGrid);
+    this.refCard.append(refHeader, refFrame);
+
+    this.refRestoreChip = document.createElement('button');
+    this.refRestoreChip.type = 'button';
+    this.refRestoreChip.className = 'hud-card ctrl-btn ref-restore-chip hud-chrome';
+    this.refRestoreChip.innerHTML = `${ICONS.eye}<span>Guía</span>`;
+    this.refRestoreChip.hidden = true;
+    this.refRestoreChip.addEventListener('click', () => {
+      this.refHiddenByUser = false;
+      this.syncRefVisibility();
+    });
+
+    // -----------------------------------------------------------------------
+    // 4. Popovers (Horas del Sol y Ajustes)
+    // -----------------------------------------------------------------------
     this.atmPopover = document.createElement('div');
     this.atmPopover.className = 'hud-card popover-panel hud-chrome';
     this.atmPopover.hidden = true;
@@ -279,15 +446,13 @@ export class HudController {
     this.atmUnlockNote.className = 'unlock-note';
     const noteText = document.createElement('span');
     noteText.textContent = 'Completa cualquier obra para desbloquear todas las atmósferas.';
-    const previewBtn = this.makeBtn('Activar vista previa', 'Probar todas las atmósferas ahora', () => {
+    const previewBtn = this.makeBtn('Activar vista previa', 'Probar todas ahora', () => {
       this.callbacks.onUnlockPreviewAtmospheres();
     });
     previewBtn.classList.add('is-primary');
     this.atmUnlockNote.append(noteText, previewBtn);
-
     this.atmPopover.append(atmHeader, atmGrid, this.atmUnlockNote);
 
-    // Popover: Accesibilidad y ajustes.
     this.settingsPopover = document.createElement('div');
     this.settingsPopover.className = 'hud-card popover-panel hud-chrome';
     this.settingsPopover.hidden = true;
@@ -330,16 +495,18 @@ export class HudController {
 
     const keysHint = document.createElement('div');
     keysHint.className = 'unlock-note';
-    keysHint.textContent = 'Atajos: 1–9 color · G guía · Q resonancia · M audio · R encuadrar · H interfaz';
+    keysHint.textContent =
+      'Alt+clic cuentagotas · Z enmarcar área · G guía · Q resonancia · R cuadro completo · M audio · H ocultar';
 
     this.settingsPopover.append(setHeader, rmRow, hcRow, keysHint);
 
-    // Toast poético.
+    // -----------------------------------------------------------------------
+    // 5. Toast, banner de obra completada, timelapse y botón mostrar UI
+    // -----------------------------------------------------------------------
     this.chapterToast = document.createElement('div');
     this.chapterToast.className = 'chapter-toast';
     this.chapterToast.setAttribute('aria-live', 'polite');
 
-    // Banner de obra completada.
     this.completionBanner = document.createElement('div');
     this.completionBanner.className = 'completion-banner hud-chrome';
     this.completionBanner.hidden = true;
@@ -354,7 +521,7 @@ export class HudController {
     const hoursBtn = this.makeBtn('Horas del Sol', 'Cambiar la luz y atmósfera', () => {
       this.togglePopover(this.atmPopover, this.settingsPopover);
     });
-    this.exportBtn = this.makeBtn('Guardar postal', 'Descargar imagen PNG sin interfaz', () => {
+    this.exportBtn = this.makeBtn('Guardar postal', 'Descargar PNG sin interfaz', () => {
       void this.handleExport();
     });
     this.exportBtn.classList.add('is-primary');
@@ -374,7 +541,6 @@ export class HudController {
       replayBtn,
     );
 
-    // Barra de Timelapse.
     this.timelapseBar = document.createElement('div');
     this.timelapseBar.className = 'timelapse-bar';
     this.timelapseBar.hidden = true;
@@ -391,7 +557,6 @@ export class HudController {
     });
     this.timelapseBar.append(tlLabel, tlTrack, skipBtn);
 
-    // Botón flotante para recuperar la interfaz.
     this.showHudFab = document.createElement('button');
     this.showHudFab.type = 'button';
     this.showHudFab.className = 'hud-card ctrl-btn hud-toggle-fab';
@@ -401,7 +566,9 @@ export class HudController {
       this.state.toggleHudVisible();
     });
 
-    // Barra inferior: Flujo + meta + paleta deslizable de 24–36 colores.
+    // -----------------------------------------------------------------------
+    // 6. Píldora inferior ultra-discreta + Flujo strip
+    // -----------------------------------------------------------------------
     const bottomBar = document.createElement('div');
     bottomBar.className = 'hud-bottom hud-chrome';
 
@@ -439,67 +606,32 @@ export class HudController {
 
     this.streakEl = document.createElement('span');
     this.streakEl.textContent = 'Racha 0';
-
     this.flujoStrip.append(harmonyGroup, this.streakEl, resGroup);
 
     const metaPill = document.createElement('div');
     metaPill.className = 'palette-meta';
-    this.styleLabelEl = document.createElement('span');
-    this.styleLabelEl.className = 'chapter-label';
+    this.metaDot = document.createElement('span');
+    this.metaDot.className = 'meta-swatch-dot';
     this.activeMatNameEl = document.createElement('strong');
     this.activeMatCountEl = document.createElement('span');
-    const sep1 = document.createElement('span');
-    sep1.setAttribute('aria-hidden', 'true');
-    sep1.textContent = '·';
-    const sep2 = document.createElement('span');
-    sep2.setAttribute('aria-hidden', 'true');
-    sep2.textContent = '·';
-    this.hintEl = document.createElement('span');
-    this.hintEl.textContent = 'Usa Guía (G) para zonas pequeñas';
-    metaPill.append(this.styleLabelEl, sep1, this.activeMatNameEl, this.activeMatCountEl, sep2, this.hintEl);
-
-    const dockWrap = document.createElement('div');
-    dockWrap.className = 'hud-card palette-dock-wrap';
-
-    const scrollLeftBtn = document.createElement('button');
-    scrollLeftBtn.type = 'button';
-    scrollLeftBtn.className = 'palette-scroll-btn';
-    scrollLeftBtn.setAttribute('aria-label', 'Desplazar paleta a la izquierda');
-    scrollLeftBtn.textContent = '‹';
-    scrollLeftBtn.addEventListener('click', () => {
-      this.dock.scrollBy({ left: -240, behavior: 'smooth' });
+    this.zoneChip = document.createElement('button');
+    this.zoneChip.type = 'button';
+    this.zoneChip.className = 'zone-chip';
+    this.zoneChip.title = 'Salir de la zona enfocada (R)';
+    this.zoneChip.hidden = true;
+    this.zoneChip.addEventListener('click', () => {
+      this.callbacks.onReframe();
     });
 
-    const scrollRightBtn = document.createElement('button');
-    scrollRightBtn.type = 'button';
-    scrollRightBtn.className = 'palette-scroll-btn';
-    scrollRightBtn.setAttribute('aria-label', 'Desplazar paleta a la derecha');
-    scrollRightBtn.textContent = '›';
-    scrollRightBtn.addEventListener('click', () => {
-      this.dock.scrollBy({ left: 240, behavior: 'smooth' });
-    });
-
-    this.dock = document.createElement('div');
-    this.dock.className = 'palette-dock';
-    this.dock.setAttribute('role', 'radiogroup');
-    this.dock.setAttribute('aria-label', 'Paleta de colores por número');
-    // Permitir scroll horizontal natural con rueda vertical sobre la paleta.
-    this.dock.addEventListener(
-      'wheel',
-      (event) => {
-        if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
-          event.preventDefault();
-          this.dock.scrollLeft += event.deltaY * 1.1;
-        }
-      },
-      { passive: false },
-    );
-
-    dockWrap.append(scrollLeftBtn, this.dock, scrollRightBtn);
-    bottomBar.append(this.flujoStrip, metaPill, dockWrap);
+    metaPill.append(this.metaDot, this.activeMatNameEl, this.activeMatCountEl, this.zoneChip);
+    bottomBar.append(this.flujoStrip, metaPill);
 
     this.root.append(
       topBar,
+      rail,
+      this.railTooltip,
+      this.refCard,
+      this.refRestoreChip,
       this.atmPopover,
       this.settingsPopover,
       this.chapterToast,
@@ -511,6 +643,13 @@ export class HudController {
 
     this.attachState(state);
     this.syncAtmosphereUI();
+  }
+
+  private focusZone(rect: FocusRect): void {
+    this.state.setFocusRect(rect);
+    this.state.setFilterPaletteToView(true);
+    this.camera.focusOnRect(rect.minU, rect.minV, rect.maxU, rect.maxV, 0.08);
+    this.lastVisibleKey = '';
   }
 
   private togglePopover(target: HTMLDivElement, other: HTMLDivElement): void {
@@ -526,11 +665,13 @@ export class HudController {
     this.timelapseBar.hidden = true;
     this.root.classList.remove('is-timelapse', 'is-hidden');
     this.showHudFab.hidden = true;
-    this.kickerEl.textContent = state.artwork.category;
+    this.kickerEl.textContent = `${state.artwork.styleLabel} · ${state.artwork.palette.length} tonos`;
     this.artworkSelect.value = state.artwork.id;
     this.completionText.textContent = `Obra completada · ${state.artwork.title}`;
     this.reducedMotionCheckbox.checked = state.reducedMotion;
     this.highContrastCheckbox.checked = state.highContrastNumbers;
+    this.refImg.src = state.artwork.artImage.src;
+    this.lastVisibleKey = '';
 
     this.rebuildPalette();
     this.bindStateEvents();
@@ -543,8 +684,77 @@ export class HudController {
   }
 
   syncMuteButton(muted: boolean): void {
-    this.muteBtn.textContent = muted ? 'Silencio' : 'Audio';
+    this.muteBtn.innerHTML = muted ? ICONS.volumeOff : ICONS.volumeOn;
+    this.muteBtn.title = muted ? 'Activar audio (M)' : 'Silenciar audio (M)';
+    this.muteBtn.setAttribute('aria-label', this.muteBtn.title);
     this.muteBtn.classList.toggle('is-active', !muted);
+  }
+
+  updateViewportIndicator(rect: { minU: number; minV: number; maxU: number; maxV: number }): void {
+    const left = rect.minU * 100;
+    const top = rect.minV * 100;
+    const width = Math.max(4, (rect.maxU - rect.minU) * 100);
+    const height = Math.max(4, (rect.maxV - rect.minV) * 100);
+    this.refViewportBox.style.left = `${left.toFixed(2)}%`;
+    this.refViewportBox.style.top = `${top.toFixed(2)}%`;
+    this.refViewportBox.style.width = `${width.toFixed(2)}%`;
+    this.refViewportBox.style.height = `${height.toFixed(2)}%`;
+
+    if (!this.state.filterPaletteToView) {
+      if (this.lastVisibleKey !== 'ALL') {
+        this.lastVisibleKey = 'ALL';
+        this.applyPaletteFilter(null);
+      }
+      return;
+    }
+
+    const queryRect = this.state.focusRect ?? rect;
+    const visible = this.state.getNumbersVisibleInRect(queryRect);
+    const key = [...visible].sort((a, b) => a - b).join(',');
+    if (key !== this.lastVisibleKey) {
+      this.lastVisibleKey = key;
+      this.applyPaletteFilter(visible);
+    }
+  }
+
+  private applyPaletteFilter(visibleSet: Set<number> | null): void {
+    let shown = 0;
+    const total = this.state.artwork.palette.length;
+
+    for (const color of this.state.artwork.palette) {
+      const refs = this.swatches.get(color.numberId);
+      if (!refs) continue;
+      const isVisible =
+        visibleSet === null ||
+        visibleSet.has(color.numberId) ||
+        color.numberId === this.state.activeNumberId;
+      refs.button.classList.toggle('is-filtered-out', !isVisible);
+      if (isVisible) shown++;
+    }
+
+    this.railFilterBtn.classList.toggle('is-active', visibleSet !== null);
+    this.railFilterCountEl.textContent = visibleSet === null ? String(total) : `${shown}/${total}`;
+  }
+
+  private syncRefVisibility(): void {
+    const hiddenByMode = this.state.gameMode === 'bruma' && !this.state.isCompleted;
+    const showCard = !hiddenByMode && !this.refHiddenByUser;
+    this.refCard.hidden = !showCard;
+    this.refRestoreChip.hidden = hiddenByMode || !this.refHiddenByUser;
+  }
+
+  private syncZonesGrid(): void {
+    const zones = this.state.getZoneProgressList();
+    const activeZoneIdx = this.state.focusRect?.zoneIndex;
+    for (let i = 0; i < this.zoneButtons.length; i++) {
+      const btn = this.zoneButtons[i];
+      const z = zones[i];
+      if (!btn || !z) continue;
+      const pct = Math.round(z.ratio * 100);
+      btn.textContent = pct >= 100 ? '✓' : `${pct}%`;
+      btn.classList.toggle('is-active', activeZoneIdx === i);
+      btn.classList.toggle('is-complete', pct >= 100);
+    }
   }
 
   private detachState(): void {
@@ -556,6 +766,17 @@ export class HudController {
     }
   }
 
+  private showRailTooltip(btn: HTMLButtonElement, text: string): void {
+    const rect = btn.getBoundingClientRect();
+    this.railTooltip.textContent = text;
+    this.railTooltip.style.top = `${Math.round(rect.top + rect.height * 0.5)}px`;
+    this.railTooltip.classList.add('is-visible');
+  }
+
+  private hideRailTooltip(): void {
+    this.railTooltip.classList.remove('is-visible');
+  }
+
   private rebuildPalette(): void {
     this.dock.innerHTML = '';
     this.swatches.clear();
@@ -564,52 +785,46 @@ export class HudController {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'swatch-btn';
+      btn.style.backgroundColor = color.hex;
+      btn.style.color = isDarkHex(color.hex) ? '#FFFDF8' : '#1E2936';
       btn.setAttribute('role', 'radio');
       btn.setAttribute('aria-label', `Número ${color.numberId}: ${color.name}`);
-      btn.title = `${color.numberId} · ${color.name}`;
 
-      const svgNS = 'http://www.w3.org/2000/svg';
-      const svg = document.createElementNS(svgNS, 'svg');
-      svg.setAttribute('viewBox', '0 0 52 52');
-      svg.classList.add('swatch-ring');
+      const numEl = document.createElement('span');
+      numEl.className = 'swatch-num';
+      numEl.textContent = String(color.numberId);
 
-      const ringBg = document.createElementNS(svgNS, 'circle');
-      ringBg.setAttribute('cx', '26');
-      ringBg.setAttribute('cy', '26');
-      ringBg.setAttribute('r', String(RING_RADIUS));
-      ringBg.classList.add('swatch-ring-bg');
+      const bar = document.createElement('span');
+      bar.className = 'swatch-progress-bar';
+      const fillEl = document.createElement('div');
+      fillEl.className = 'swatch-progress-fill';
+      bar.append(fillEl);
 
-      const ringFg = document.createElementNS(svgNS, 'circle');
-      ringFg.setAttribute('cx', '26');
-      ringFg.setAttribute('cy', '26');
-      ringFg.setAttribute('r', String(RING_RADIUS));
-      ringFg.setAttribute('stroke-dasharray', String(RING_CIRCUMFERENCE));
-      ringFg.setAttribute('stroke-dashoffset', String(RING_CIRCUMFERENCE));
-      ringFg.classList.add('swatch-ring-fg');
-
-      svg.append(ringBg, ringFg);
-
-      const core = document.createElement('span');
-      core.className = 'swatch-core';
-      core.style.backgroundColor = color.hex;
-      core.style.color = isDarkHex(color.hex) ? '#FFFDF8' : '#24313F';
-      core.textContent = String(color.numberId);
-
-      btn.append(svg, core);
+      btn.append(numEl, bar);
       btn.addEventListener('click', () => {
         this.state.setActiveNumber(color.numberId);
         this.state.setToolMode('paint');
       });
+      btn.addEventListener('pointerenter', () => {
+        const p = this.state.getNumberProgress(color.numberId);
+        this.showRailTooltip(btn, `${color.numberId} · ${color.name} (${p.painted}/${p.total})`);
+      });
+      btn.addEventListener('pointerleave', () => this.hideRailTooltip());
+      btn.addEventListener('focus', () => {
+        const p = this.state.getNumberProgress(color.numberId);
+        this.showRailTooltip(btn, `${color.numberId} · ${color.name} (${p.painted}/${p.total})`);
+      });
+      btn.addEventListener('blur', () => this.hideRailTooltip());
 
       this.dock.append(btn);
-      this.swatches.set(color.numberId, { button: btn, ringFg, core });
+      this.swatches.set(color.numberId, { button: btn, numEl, fillEl });
     }
   }
 
   private scrollToActiveSwatch(): void {
     const refs = this.swatches.get(this.state.activeNumberId);
-    if (refs) {
-      refs.button.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    if (refs && !refs.button.classList.contains('is-filtered-out')) {
+      refs.button.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
     }
   }
 
@@ -641,7 +856,18 @@ export class HudController {
     this.toastTimer = window.setTimeout(() => {
       this.chapterToast.classList.remove('is-visible');
       this.toastTimer = null;
-    }, 2400);
+    }, 2200);
+  }
+
+  private makeIconBtn(icon: IconName, title: string, onClick: () => void): HTMLButtonElement {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'icon-btn';
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
+    btn.innerHTML = ICONS[icon];
+    btn.addEventListener('click', onClick);
+    return btn;
   }
 
   private makeBtn(label: string, title: string, onClick: () => void): HTMLButtonElement {
@@ -667,10 +893,22 @@ export class HudController {
         this.syncProgress();
         this.scrollToActiveSwatch();
       }),
+      this.state.events.on('focusRectChanged', (rect) => {
+        this.syncZoneChip(rect);
+        this.syncZonesGrid();
+        this.lastVisibleKey = '';
+      }),
+      this.state.events.on('paletteFilterChanged', () => {
+        this.lastVisibleKey = '';
+      }),
       this.state.events.on('modeChanged', () => this.syncModeUI()),
       this.state.events.on('atmosphereChanged', () => this.syncAtmosphereUI()),
       this.state.events.on('toolModeChanged', () => this.syncToolMode()),
-      this.state.events.on('regionPainted', () => this.syncProgress()),
+      this.state.events.on('regionPainted', () => {
+        this.syncProgress();
+        if (this.zonesGridOpen) this.syncZonesGrid();
+        this.lastVisibleKey = '';
+      }),
       this.state.events.on('flujoUpdated', (metrics) => {
         this.lastFlujoMetrics = metrics;
         this.syncFlujoUI(metrics);
@@ -711,6 +949,7 @@ export class HudController {
       }),
       this.state.events.on('artworkCompleted', () => {
         this.completionShown = true;
+        this.syncRefVisibility();
         this.syncCompletionStats();
       }),
       this.state.events.on('stateReset', () => {
@@ -718,6 +957,7 @@ export class HudController {
         this.completionBanner.hidden = true;
         this.timelapseBar.hidden = true;
         this.root.classList.remove('is-timelapse');
+        this.lastVisibleKey = '';
         this.syncAll();
       }),
       this.state.events.on('hudVisibilityChanged', (visible) => {
@@ -731,8 +971,21 @@ export class HudController {
     this.syncModeUI();
     this.syncAtmosphereUI();
     this.syncToolMode();
+    this.syncRefVisibility();
+    this.syncZoneChip(this.state.focusRect);
+    this.syncZonesGrid();
     this.syncProgress();
     this.syncCompletionStats();
+    this.railFilterCountEl.textContent = String(this.state.artwork.palette.length);
+  }
+
+  private syncZoneChip(rect: FocusRect | null): void {
+    if (!rect) {
+      this.zoneChip.hidden = true;
+      return;
+    }
+    this.zoneChip.hidden = false;
+    this.zoneChip.textContent = `${rect.label ?? 'Zona'} ×`;
   }
 
   private syncModeUI(): void {
@@ -745,15 +998,7 @@ export class HudController {
 
     this.flujoStrip.hidden = mode !== 'flujo';
     this.glCanvas.classList.remove('is-resonance-armed');
-
-    if (mode === 'bruma') {
-      this.hintEl.textContent = 'Explora la bruma con tu pincel';
-    } else if (mode === 'flujo') {
-      this.hintEl.textContent = 'Encadena trazos para cargar la Gota';
-    } else {
-      this.hintEl.textContent = 'Usa Guía (G) para zonas pequeñas';
-    }
-
+    this.syncRefVisibility();
     this.syncProgress();
   }
 
@@ -773,8 +1018,7 @@ export class HudController {
       card.disabled = isLocked;
     }
 
-    const activeAtm = ATMOSPHERES.find((a) => a.id === atmId);
-    this.atmosphereBtn.textContent = atmId === 'noon' ? 'Luz' : activeAtm?.shortName ?? 'Luz';
+    this.atmosphereBtn.classList.toggle('is-active', atmId !== 'noon');
   }
 
   private syncFlujoUI(metrics: FlujoMetrics): void {
@@ -805,20 +1049,21 @@ export class HudController {
   }
 
   private syncToolMode(): void {
-    const isPaint = this.state.toolMode === 'paint';
-    this.paintModeBtn.classList.toggle('is-active', isPaint);
-    this.panModeBtn.classList.toggle('is-active', !isPaint);
-    this.glCanvas.classList.toggle('tool-pan', !isPaint);
+    const mode = this.state.toolMode;
+    this.paintModeBtn.classList.toggle('is-active', mode === 'paint');
+    this.panModeBtn.classList.toggle('is-active', mode === 'pan');
+    this.boxZoomBtn.classList.toggle('is-active', mode === 'boxZoom');
+    this.glCanvas.classList.toggle('tool-pan', mode === 'pan');
+    this.glCanvas.classList.toggle('tool-box-zoom', mode === 'boxZoom');
   }
 
   private syncProgress(): void {
     const total = this.state.totalCount;
     const painted = this.state.paintedCount;
-    const pct = total > 0 ? Math.round((painted / total) * 100) : 0;
+    const pct = total > RING_MIN_VISIBLE ? Math.round((painted / total) * 100) : 0;
 
     this.percentEl.textContent = `${pct}%`;
-    this.countEl.textContent = `${painted} / ${total}`;
-    this.styleLabelEl.textContent = `${this.state.artwork.styleLabel} · ${this.state.artwork.palette.length} colores`;
+    this.countEl.textContent = `${painted}/${total}`;
 
     const activeId = this.state.activeNumberId;
 
@@ -833,11 +1078,11 @@ export class HudController {
       refs.button.classList.toggle('is-complete', isComplete);
       refs.button.setAttribute('aria-checked', isActive ? 'true' : 'false');
 
-      const dashOffset = RING_CIRCUMFERENCE * (1 - progress.ratio);
-      refs.ringFg.setAttribute('stroke-dashoffset', String(dashOffset));
-      refs.core.textContent = isComplete ? '✓' : String(color.numberId);
+      refs.fillEl.style.width = `${Math.round(progress.ratio * 100)}%`;
+      refs.numEl.textContent = isComplete ? '✓' : String(color.numberId);
 
       if (isActive) {
+        this.metaDot.style.backgroundColor = color.hex;
         this.activeMatNameEl.textContent = `${color.numberId} · ${color.name}`;
         this.activeMatCountEl.textContent = `${progress.painted}/${progress.total}`;
       }

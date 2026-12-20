@@ -4,12 +4,14 @@ import type {
   AppEvents,
   AtmosphereId,
   BuiltArtwork,
+  FocusRect,
   GameMode,
   NumberProgress,
   RegionPaintEntry,
   RegionRuntimeMeta,
   StrokeRecord,
   ToolMode,
+  ZoneProgress,
 } from './types';
 
 function clamp01(value: number): number {
@@ -60,6 +62,8 @@ export class PaintState {
   private gameModeValue: GameMode;
   private atmosphereValue: AtmosphereId;
   private toolModeValue: ToolMode = 'paint';
+  private focusRectValue: FocusRect | null = null;
+  private filterPaletteToViewValue = false;
   private hudVisibleValue = true;
   private systemReducedMotion = false;
   private reducedMotionOverrideValue: boolean | null = null;
@@ -148,6 +152,101 @@ export class PaintState {
 
   get toolMode(): ToolMode {
     return this.toolModeValue;
+  }
+
+  get focusRect(): FocusRect | null {
+    return this.focusRectValue;
+  }
+
+  get filterPaletteToView(): boolean {
+    return this.filterPaletteToViewValue;
+  }
+
+  setFocusRect(rect: FocusRect | null): void {
+    this.focusRectValue = rect;
+    this.events.emit('focusRectChanged', rect);
+  }
+
+  setFilterPaletteToView(enabled: boolean): void {
+    if (this.filterPaletteToViewValue === enabled) return;
+    this.filterPaletteToViewValue = enabled;
+    this.events.emit('paletteFilterChanged', enabled);
+  }
+
+  /**
+   * Progreso de los 6 bloques sugeridos (cuadrícula 3×2).
+   */
+  getZoneProgressList(): ReadonlyArray<ZoneProgress> {
+    const cols = 3;
+    const rows = 2;
+    const counts = Array.from({ length: cols * rows }, () => ({ painted: 0, total: 0 }));
+
+    for (const region of this.artwork.regions) {
+      const col = Math.min(cols - 1, Math.max(0, Math.floor(region.labelU * cols)));
+      const row = Math.min(rows - 1, Math.max(0, Math.floor(region.labelV * rows)));
+      const idx = row * cols + col;
+      const cell = counts[idx];
+      if (!cell) continue;
+      cell.total++;
+      if (this.entries.has(region.id)) cell.painted++;
+    }
+
+    const result: ZoneProgress[] = [];
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const idx = row * cols + col;
+        const c = counts[idx] ?? { painted: 0, total: 0 };
+        result.push({
+          index: idx,
+          col,
+          row,
+          rect: {
+            minU: col / cols,
+            minV: row / rows,
+            maxU: (col + 1) / cols,
+            maxV: (row + 1) / rows,
+            label: `Zona ${idx + 1}`,
+            zoneIndex: idx,
+          },
+          painted: c.painted,
+          total: c.total,
+          ratio: c.total > 0 ? c.painted / c.total : 1,
+        });
+      }
+    }
+    return result;
+  }
+
+  findNextIncompleteZone(afterIndex = -1): ZoneProgress | null {
+    const zones = this.getZoneProgressList();
+    for (let step = 1; step <= zones.length; step++) {
+      const idx = (afterIndex + step) % zones.length;
+      const z = zones[idx];
+      if (z && z.total > 0 && z.painted < z.total) {
+        return z;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Devuelve el conjunto de colores que tienen al menos una región pendiente
+   * intersectando el rectángulo UV dado.
+   */
+  getNumbersVisibleInRect(rect: { minU: number; minV: number; maxU: number; maxV: number }): Set<number> {
+    const visible = new Set<number>();
+    for (const region of this.artwork.regions) {
+      if (this.entries.has(region.id)) continue;
+      const intersects =
+        region.bbox.maxU >= rect.minU &&
+        region.bbox.minU <= rect.maxU &&
+        region.bbox.maxV >= rect.minV &&
+        region.bbox.minV <= rect.maxV;
+      if (intersects) {
+        visible.add(region.numberId);
+      }
+    }
+    return visible;
   }
 
   get hudVisible(): boolean {
@@ -303,6 +402,21 @@ export class PaintState {
       }
     }
     if (candidates.length === 0) return null;
+
+    // Si hay una zona enfocada, priorizar primero las regiones pendientes dentro de ella.
+    const rect = this.focusRectValue;
+    if (rect) {
+      const inside = candidates.filter(
+        (r) =>
+          r.labelU >= rect.minU &&
+          r.labelU <= rect.maxU &&
+          r.labelV >= rect.minV &&
+          r.labelV <= rect.maxV,
+      );
+      if (inside.length > 0) {
+        candidates = inside;
+      }
+    }
 
     const sorted = [...candidates].sort((a, b) => a.inscribedRadiusPx - b.inscribedRadiusPx);
     return sorted[0] ?? null;
@@ -625,8 +739,12 @@ export class PaintState {
 
     this.activeNumberIdValue =
       this.findFirstUnpaintedNumber() ?? this.artwork.palette[0]?.numberId ?? 1;
+    this.focusRectValue = null;
+    this.filterPaletteToViewValue = false;
     this.stateDirty = true;
 
+    this.events.emit('focusRectChanged', null);
+    this.events.emit('paletteFilterChanged', false);
     this.events.emit('hudVisibilityChanged', true);
     this.events.emit('stateReset', undefined);
     this.events.emit('activeNumberChanged', this.activeNumberIdValue);

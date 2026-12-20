@@ -50,9 +50,9 @@ export class Camera2D {
     this.viewportW = Math.max(1, width);
     this.viewportH = Math.max(1, height);
 
-    // Reservamos aire editorial para la barra superior y la paleta inferior.
-    const usableW = Math.max(200, this.viewportW - 64);
-    const usableH = Math.max(200, this.viewportH - 210);
+    // Reservamos aire para barra superior y el riel lateral derecho slim.
+    const usableW = Math.max(200, this.viewportW - (this.viewportW > 680 ? 124 : 32));
+    const usableH = Math.max(200, this.viewportH - (this.viewportW > 680 ? 116 : 152));
     const heightForW = usableW / this.artworkAspect;
     this.fitZoom = Math.max(180, Math.min(usableH, heightForW));
     this.minZoom = this.fitZoom * 0.65;
@@ -115,6 +115,39 @@ export class Camera2D {
     this.target.x = u;
     this.target.y = v;
     this.clampTargetCenter();
+  }
+
+  /**
+   * Encuadra exactamente un rectángulo UV (bloque sugerido 3×2 o recuadro libre).
+   */
+  focusOnRect(minU: number, minV: number, maxU: number, maxV: number, paddingRatio = 0.08): void {
+    const spanU = Math.max(0.05, maxU - minU);
+    const spanV = Math.max(0.05, maxV - minV);
+    const availW = Math.max(200, this.viewportW - (this.viewportW > 680 ? 150 : 36));
+    const availH = Math.max(200, this.viewportH - (this.viewportW > 680 ? 140 : 168));
+
+    const zoomForW = availW / (spanU * this.artworkAspect * (1 + paddingRatio * 2));
+    const zoomForH = availH / (spanV * (1 + paddingRatio * 2));
+    const nextZoom = clamp(Math.min(zoomForW, zoomForH), this.minZoom, this.maxZoom);
+
+    this.target.zoom = nextZoom;
+    this.target.x = (minU + maxU) * 0.5;
+    this.target.y = (minV + maxV) * 0.5;
+    this.clampTargetCenter();
+  }
+
+  /**
+   * Rectángulo UV actualmente visible dentro del viewport, acotado a [0..1].
+   */
+  getVisibleArtworkRect(): { minU: number; minV: number; maxU: number; maxV: number } {
+    const tl = this.screenToArtworkUv(0, 0);
+    const br = this.screenToArtworkUv(this.viewportW, this.viewportH);
+    return {
+      minU: clamp(tl.u, 0, 1),
+      minV: clamp(tl.v, 0, 1),
+      maxU: clamp(br.u, 0, 1),
+      maxV: clamp(br.v, 0, 1),
+    };
   }
 
   update(dtSec: number, reducedMotion: boolean): void {

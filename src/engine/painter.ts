@@ -14,12 +14,14 @@ export interface PainterCallbacks {
   readonly onToggleMute: () => void;
   readonly onTriggerCompass: () => void;
   readonly onToggleResonance: () => void;
+  readonly onReframe: () => void;
+  readonly onEyedropperPick: (numberId: number) => void;
 }
 
 /**
  * Controlador unificado de entrada (Pointer Events + rueda + atajos de teclado).
- * Hit-test O(1) directo sobre la obra realista, arrastre interpolado seguro y
- * Gota de Resonancia en modo Flujo.
+ * Incluye cuentagotas (`Alt + clic`), selección de área (`Z`), micro-aviso al
+ * tocar otro número y arrastre fluido interpolado.
  */
 export class PaintController {
   private readonly target: HTMLElement;
@@ -35,9 +37,10 @@ export class PaintController {
   private pointerNormValue: [number, number] = [0.5, 0.5];
   private readonly activePointers = new Map<number, ActivePointer>();
   private spacePressed = false;
-  private activeGesture: 'none' | 'paint' | 'pan' | 'pinch' = 'none';
+  private activeGesture: 'none' | 'paint' | 'pan' | 'pinch' | 'boxZoom' = 'none';
   private lastPaintPoint: ActivePointer | null = null;
   private lastPanPoint: ActivePointer | null = null;
+  private boxStartPoint: ActivePointer | null = null;
   private lastPinchDistance = 0;
   private lastPinchMid: ActivePointer | null = null;
 
@@ -70,6 +73,8 @@ export class PaintController {
     this.activeGesture = 'none';
     this.lastPaintPoint = null;
     this.lastPanPoint = null;
+    this.boxStartPoint = null;
+    this.overlay.setSelectionBox(null);
     this.activePointers.clear();
   }
 
@@ -98,8 +103,8 @@ export class PaintController {
     };
   }
 
-  private getActiveColorHex(): string {
-    const color = this.state.artwork.palette.find((c) => c.numberId === this.state.activeNumberId);
+  private getColorHex(numberId: number): string {
+    const color = this.state.artwork.palette.find((c) => c.numberId === numberId);
     return color?.hex ?? '#1E6FA8';
   }
 
@@ -114,7 +119,18 @@ export class PaintController {
         const meta = this.state.artwork.regionById.get(hit.regionId);
         const alreadyPainted = !painted && this.state.isRegionPainted(hit.regionId);
         if (!alreadyPainted) {
-          this.flujo.recordAttempt(painted || meta?.numberId === this.state.activeNumberId);
+          const matched = painted || meta?.numberId === this.state.activeNumberId;
+          this.flujo.recordAttempt(matched);
+          // Micro-aviso fugaz si se toca una celda sin pintar de otro número.
+          if (!matched && meta) {
+            this.overlay.addWrongNumberHint(
+              x,
+              y,
+              meta.numberId,
+              this.getColorHex(meta.numberId),
+              nowMs,
+            );
+          }
         }
       }
       return painted;
@@ -158,6 +174,23 @@ export class PaintController {
           this.lastPinchMid = { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 };
         }
         this.lastPaintPoint = null;
+        this.boxStartPoint = null;
+        this.overlay.setSelectionBox(null);
+        return;
+      }
+
+      // Cuentagotas rápido: Alt + clic selecciona el color de la región bajo el cursor.
+      if (event.altKey && !this.state.timelapseActive) {
+        const hit = this.idMap.hitTest(uv.u, uv.v);
+        if (hit.regionId > 0) {
+          const meta = this.state.artwork.regionById.get(hit.regionId);
+          if (meta) {
+            this.state.setActiveNumber(meta.numberId);
+            this.state.setToolMode('paint');
+            this.callbacks.onEyedropperPick(meta.numberId);
+          }
+        }
+        this.activeGesture = 'none';
         return;
       }
 
@@ -172,6 +205,10 @@ export class PaintController {
         this.activeGesture = 'pan';
         this.lastPanPoint = { x: pt.x, y: pt.y };
         this.target.classList.add('is-panning');
+      } else if (this.state.toolMode === 'boxZoom') {
+        this.activeGesture = 'boxZoom';
+        this.boxStartPoint = { x: pt.x, y: pt.y };
+        this.overlay.setSelectionBox({ x: pt.x, y: pt.y, w: 0, h: 0 });
       } else if (this.flujo.isResonanceArmed) {
         const nowMs = performance.now();
         this.flujo.triggerResonanceAt(uv.u, uv.v, nowMs);
@@ -181,7 +218,7 @@ export class PaintController {
         this.lastPaintPoint = { x: pt.x, y: pt.y };
         const nowMs = performance.now();
         if (!this.state.isCompleted) {
-          this.overlay.addTrailPoint(pt.x, pt.y, this.getActiveColorHex(), nowMs);
+          this.overlay.addTrailPoint(pt.x, pt.y, this.getColorHex(this.state.activeNumberId), nowMs);
           this.tryPaintAtScreen(pt.x, pt.y, nowMs, true);
         }
       }
@@ -218,10 +255,19 @@ export class PaintController {
         return;
       }
 
+      if (this.activeGesture === 'boxZoom' && this.boxStartPoint) {
+        const x = Math.min(this.boxStartPoint.x, pt.x);
+        const y = Math.min(this.boxStartPoint.y, pt.y);
+        const w = Math.abs(pt.x - this.boxStartPoint.x);
+        const h = Math.abs(pt.y - this.boxStartPoint.y);
+        this.overlay.setSelectionBox({ x, y, w, h });
+        return;
+      }
+
       if (this.activeGesture === 'paint' && this.lastPaintPoint) {
         const nowMs = performance.now();
         if (!this.state.isCompleted && !this.state.timelapseActive) {
-          this.overlay.addTrailPoint(pt.x, pt.y, this.getActiveColorHex(), nowMs);
+          this.overlay.addTrailPoint(pt.x, pt.y, this.getColorHex(this.state.activeNumberId), nowMs);
           this.paintInterpolated(this.lastPaintPoint, { x: pt.x, y: pt.y }, nowMs);
         }
         this.lastPaintPoint = { x: pt.x, y: pt.y };
@@ -229,6 +275,32 @@ export class PaintController {
     });
 
     const endPointer = (event: PointerEvent): void => {
+      const pt = this.getLocalCoords(event);
+
+      if (this.activeGesture === 'boxZoom' && this.boxStartPoint) {
+        const minX = Math.min(this.boxStartPoint.x, pt.x);
+        const maxX = Math.max(this.boxStartPoint.x, pt.x);
+        const minY = Math.min(this.boxStartPoint.y, pt.y);
+        const maxY = Math.max(this.boxStartPoint.y, pt.y);
+        this.overlay.setSelectionBox(null);
+        this.boxStartPoint = null;
+
+        if (maxX - minX >= 18 && maxY - minY >= 18) {
+          const tl = this.camera.screenToArtworkUv(minX, minY);
+          const br = this.camera.screenToArtworkUv(maxX, maxY);
+          const minU = Math.max(0, Math.min(1, tl.u));
+          const minV = Math.max(0, Math.min(1, tl.v));
+          const maxU = Math.max(0, Math.min(1, br.u));
+          const maxV = Math.max(0, Math.min(1, br.v));
+          if (maxU - minU > 0.03 && maxV - minV > 0.03) {
+            this.state.setFocusRect({ minU, minV, maxU, maxV, label: 'Área seleccionada' });
+            this.state.setFilterPaletteToView(true);
+            this.camera.focusOnRect(minU, minV, maxU, maxV, 0.06);
+          }
+        }
+        this.state.setToolMode('paint');
+      }
+
       this.activePointers.delete(event.pointerId);
       if (this.target.hasPointerCapture(event.pointerId)) {
         this.target.releasePointerCapture(event.pointerId);
@@ -291,7 +363,12 @@ export class PaintController {
       }
 
       if (key === 'r') {
-        this.camera.reframe();
+        this.callbacks.onReframe();
+        return;
+      }
+
+      if (key === 'z') {
+        this.state.setToolMode(this.state.toolMode === 'boxZoom' ? 'paint' : 'boxZoom');
         return;
       }
 

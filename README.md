@@ -66,6 +66,6 @@ npm.cmd run preview    # Vista previa del build
 
 - **Hito actual:** pivote a **Obras Realistas (Opción A)** completado tras el Hito 3.
 - **Pipeline de arte real:** `npm.cmd run convert:artwork` transforma ilustraciones/pinturas reales en `art.jpg`, `id-map.png` (sin pérdida), `lines.png` y `artwork.json` con paletas ricas (26–28 colores) y fusión de micro-regiones.
-- **Legibilidad mejorada:** *Distance Transform* (Chamfer 3–4) para centrar cada número en el círculo inscrito máximo, **tramado diagonal en GPU** para resaltar al instante las celdas del color activo (incluso diminutas) y **auto-zoom adaptativo** con la brújula guía (`G`).
+- **Legibilidad y ergonomía editorial:** *Distance Transform* (Chamfer 3–4) para centrar cada número en el círculo inscrito máximo, **tramado diagonal en GPU**, **brújula guía** (`G`) con auto-zoom adaptativo, **miniatura de referencia fija** (no ampliable), **enfoque por bloques 3×2** o **recuadro libre (`Z`)**, **paleta lateral *slim*** con filtro *"Solo en vista/zona"*, barra superior con **iconos SVG**, **cuentagotas (`Alt + clic`)** y micro-aviso al tocar otro número.
 - **Modos activos (Fase 1):** **Atelier** (zen clásico), **Flujo** (Armonía, audio adaptativo y *Gota de Resonancia* `Q`), **Bruma** (neblina luminosa con aura) y **Horas del Sol** (4 atmósferas), más persistencia local `v2`, timelapse (~8 s) y postal PNG.
 - **Próximo paso:** iniciar `Hito 4 — Colección y Lanzamiento de Fase 1` (más temáticas/estilos, galería editorial visual, pulido móvil y despliegue estático).
