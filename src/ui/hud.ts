@@ -1,3 +1,4 @@
+import { ARTWORK_CATEGORIES } from '../artworks/catalog';
 import type {
   ArtworkSummary,
   AtmosphereId,
@@ -29,6 +30,7 @@ interface SwatchRefs {
 }
 
 export interface HudCallbacks {
+  onOpenGallery: () => void;
   onSelectArtwork: (artworkId: string) => void;
   onSelectMode: (mode: GameMode) => void;
   onSelectAtmosphere: (atmosphere: AtmosphereId) => void;
@@ -155,6 +157,18 @@ export class HudController {
     const brandBar = document.createElement('div');
     brandBar.className = 'hud-card brand-bar';
 
+    const galleryBtn = document.createElement('button');
+    galleryBtn.type = 'button';
+    galleryBtn.className = 'brand-gallery-btn';
+    galleryBtn.title = 'Abrir Galería del Atelier';
+    galleryBtn.setAttribute('aria-label', 'Abrir galería de obras');
+    galleryBtn.innerHTML = `${ICONS.gallery}<span>Galería</span>`;
+    galleryBtn.addEventListener('click', () => {
+      this.atmPopover.hidden = true;
+      this.settingsPopover.hidden = true;
+      this.callbacks.onOpenGallery();
+    });
+
     const titleGroup = document.createElement('div');
     titleGroup.className = 'brand-title-group';
     this.kickerEl = document.createElement('span');
@@ -163,12 +177,20 @@ export class HudController {
     this.artworkSelect = document.createElement('select');
     this.artworkSelect.className = 'artwork-select';
     this.artworkSelect.setAttribute('aria-label', 'Seleccionar obra');
-    for (const item of this.catalog) {
-      const opt = document.createElement('option');
-      opt.value = item.id;
-      opt.textContent = item.title;
-      if (item.id === state.artwork.id) opt.selected = true;
-      this.artworkSelect.append(opt);
+    for (const cat of ARTWORK_CATEGORIES) {
+      if (cat.id === 'all') continue;
+      const items = this.catalog.filter((item) => item.categoryGroup === cat.id);
+      if (items.length === 0) continue;
+      const group = document.createElement('optgroup');
+      group.label = cat.label;
+      for (const item of items) {
+        const opt = document.createElement('option');
+        opt.value = item.id;
+        opt.textContent = item.title;
+        if (item.id === state.artwork.id) opt.selected = true;
+        group.append(opt);
+      }
+      this.artworkSelect.append(group);
     }
     this.artworkSelect.addEventListener('change', () => {
       this.callbacks.onSelectArtwork(this.artworkSelect.value);
@@ -201,7 +223,7 @@ export class HudController {
     this.countEl.className = 'progress-count';
     progressPill.append(this.percentEl, this.countEl);
 
-    brandBar.append(titleGroup, modeSwitch, progressPill);
+    brandBar.append(galleryBtn, this.makeDivider(), titleGroup, modeSwitch, progressPill);
 
     // Barra de controles derecha con iconos SVG minimalistas.
     const controlsBar = document.createElement('div');
@@ -515,6 +537,9 @@ export class HudController {
     this.completionStats = document.createElement('span');
     this.completionStats.className = 'completion-stats';
 
+    const galleryBannerBtn = this.makeBtn('Galería', 'Explorar otras obras de la colección', () => {
+      this.callbacks.onOpenGallery();
+    });
     const timelapseBtn = this.makeBtn('Timelapse', 'Reproducir el proceso completo', () => {
       this.callbacks.onReplayTimelapse();
     });
@@ -534,6 +559,7 @@ export class HudController {
     this.completionBanner.append(
       this.completionText,
       this.completionStats,
+      galleryBannerBtn,
       timelapseBtn,
       hoursBtn,
       this.exportBtn,

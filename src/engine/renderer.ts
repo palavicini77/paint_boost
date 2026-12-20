@@ -119,6 +119,12 @@ export class WebGL2PaintRenderer {
     if (!gl) {
       throw new Error('Tu navegador no soporta WebGL2, necesario para el motor de Paint Boost.');
     }
+    const maxTexSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    if (!Number.isFinite(maxTexSize) || maxTexSize < STATE_TEX_WIDTH) {
+      throw new Error(
+        `Tu GPU o navegador no cumple el tamaño mínimo de textura WebGL2 (${STATE_TEX_WIDTH}px).`,
+      );
+    }
     this.gl = gl;
 
     this.paintProgram = createProgram(gl, SHARED_VERTEX_SHADER, PAINT_FRAGMENT_SHADER);

@@ -14,6 +14,8 @@ export type AmbientKey = 'sea' | 'village' | 'foliage' | 'lanterns';
 
 export type GameMode = 'atelier' | 'flujo' | 'bruma';
 
+export type ArtworkCategoryGroup = 'paisajes-reales' | 'paisajes-ficticios' | 'arquitectura';
+
 export type AtmosphereId = 'noon' | 'sunset' | 'night' | 'dawn';
 
 export interface AtmosphereDef {
@@ -52,6 +54,7 @@ export interface UserPreferences {
   readonly muted: boolean;
   readonly reducedMotionOverride: boolean | null;
   readonly highContrastNumbers: boolean;
+  readonly onboardingDismissed: boolean;
   readonly lastArtworkId: string;
   readonly lastMode: GameMode;
   readonly lastAtmosphere: AtmosphereId;
@@ -152,9 +155,11 @@ export interface ArtworkSummary {
   readonly id: string;
   readonly title: string;
   readonly category: string;
+  readonly categoryGroup: ArtworkCategoryGroup;
   readonly styleLabel: string;
   readonly colorCount: number;
   readonly regionCount: number;
+  readonly thumbUrl: string;
   readonly load: () => Promise<BuiltArtwork>;
 }
 

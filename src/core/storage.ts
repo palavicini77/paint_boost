@@ -19,6 +19,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   muted: false,
   reducedMotionOverride: null,
   highContrastNumbers: false,
+  onboardingDismissed: false,
   lastArtworkId: 'terraza-sobre-el-egeo',
   lastMode: 'atelier',
   lastAtmosphere: 'noon',
@@ -114,6 +115,10 @@ export class StorageService {
           typeof parsed.highContrastNumbers === 'boolean'
             ? parsed.highContrastNumbers
             : DEFAULT_PREFERENCES.highContrastNumbers,
+        onboardingDismissed:
+          typeof parsed.onboardingDismissed === 'boolean'
+            ? parsed.onboardingDismissed
+            : DEFAULT_PREFERENCES.onboardingDismissed,
         lastArtworkId:
           typeof parsed.lastArtworkId === 'string' && parsed.lastArtworkId.length > 0
             ? parsed.lastArtworkId

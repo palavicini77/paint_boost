@@ -37,7 +37,14 @@ const minArea = Number(args.minArea ?? 420);
 const maxRegions = Number(args.maxRegions ?? 440);
 const minInscribedRadius = Number(args.minRadius ?? 5.5);
 
-if (!inputPath || !outDir) {
+const thumbOnly = args['thumb-only'] === 'true';
+
+if (thumbOnly) {
+  if (!outDir) {
+    console.error('Uso: node tools/convert-artwork.mjs --thumb-only --out <dir> [--id <id>]');
+    process.exit(1);
+  }
+} else if (!inputPath || !outDir) {
   console.error(
     'Uso: node tools/convert-artwork.mjs --input <ruta.jpg|png> --out <dir> --id <id> --title <titulo> --category <cat> --style <estilo> --colors 26 --width 1200 --height 800',
   );
@@ -768,6 +775,24 @@ function mergeSmallAndThinRegions(labels, compColor, palette, w, h, minAreaPx, m
 // ---------------------------------------------------------------------------
 // Main pipeline
 // ---------------------------------------------------------------------------
+function writeThumbnail(srcImg, targetDir) {
+  const thumbW = 480;
+  const thumbH = Math.max(1, Math.round((thumbW * srcImg.height) / srcImg.width));
+  const thumbImg = resizeCoverBilinear(srcImg, thumbW, thumbH);
+  const thumbJpg = jpeg.encode({ width: thumbW, height: thumbH, data: thumbImg.data }, 74);
+  const thumbPath = path.join(targetDir, 'thumb.jpg');
+  fs.writeFileSync(thumbPath, thumbJpg.data);
+  return Math.round(fs.statSync(thumbPath).size / 1024);
+}
+
+if (thumbOnly) {
+  const artPath = path.join(outDir, 'art.jpg');
+  const existingArt = loadImage(artPath);
+  const thumbKB = writeThumbnail(existingArt, outDir);
+  console.log(JSON.stringify({ id: artworkId, thumbKB }, null, 2));
+  process.exit(0);
+}
+
 console.log(`Convirtiendo "${title}" desde ${inputPath}...`);
 const t0 = Date.now();
 const rawImg = loadImage(inputPath);
@@ -778,6 +803,7 @@ fs.mkdirSync(outDir, { recursive: true });
 // Save clean high-res painting (revealed as the player paints).
 const artJpg = jpeg.encode({ width: targetW, height: targetH, data: resized.data }, 90);
 fs.writeFileSync(path.join(outDir, 'art.jpg'), artJpg.data);
+const thumbKB = writeThumbnail(resized, outDir);
 
 // Smooth working copy preserving edges for clean paint-by-numbers regions.
 let smoothed = bilateralSmooth(resized.data, targetW, targetH, 2, 32);
@@ -905,6 +931,7 @@ const medR = radii[Math.floor(radii.length / 2)] ?? 0;
 const minAreaActual = Math.min(...regions.map((r) => r.areaPx));
 const sizes = {
   artKB: Math.round(fs.statSync(path.join(outDir, 'art.jpg')).size / 1024),
+  thumbKB,
   idMapKB: Math.round(fs.statSync(path.join(outDir, 'id-map.png')).size / 1024),
   linesKB: Math.round(fs.statSync(path.join(outDir, 'lines.png')).size / 1024),
   jsonKB: Math.round(fs.statSync(path.join(outDir, 'artwork.json')).size / 1024),

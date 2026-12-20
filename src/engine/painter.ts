@@ -16,6 +16,14 @@ export interface PainterCallbacks {
   readonly onToggleResonance: () => void;
   readonly onReframe: () => void;
   readonly onEyedropperPick: (numberId: number) => void;
+  readonly isOverlayOpen?: () => boolean;
+}
+
+interface PendingTouchPaint {
+  pointerId: number;
+  x: number;
+  y: number;
+  timerId: number;
 }
 
 /**
@@ -43,6 +51,7 @@ export class PaintController {
   private boxStartPoint: ActivePointer | null = null;
   private lastPinchDistance = 0;
   private lastPinchMid: ActivePointer | null = null;
+  private pendingTouchPaint: PendingTouchPaint | null = null;
 
   constructor(
     target: HTMLElement,
@@ -70,12 +79,39 @@ export class PaintController {
     this.state = state;
     this.idMap = idMap;
     this.flujo = flujo;
+    this.clearPendingTouchPaint();
     this.activeGesture = 'none';
     this.lastPaintPoint = null;
     this.lastPanPoint = null;
     this.boxStartPoint = null;
     this.overlay.setSelectionBox(null);
     this.activePointers.clear();
+  }
+
+  private clearPendingTouchPaint(): void {
+    if (this.pendingTouchPaint !== null) {
+      window.clearTimeout(this.pendingTouchPaint.timerId);
+      this.pendingTouchPaint = null;
+    }
+  }
+
+  private commitPendingTouchPaint(): void {
+    if (this.pendingTouchPaint === null) return;
+    const pending = this.pendingTouchPaint;
+    this.pendingTouchPaint = null;
+    window.clearTimeout(pending.timerId);
+    if (this.activePointers.size >= 2 || this.activeGesture !== 'paint') return;
+    const nowMs = performance.now();
+    this.lastPaintPoint = { x: pending.x, y: pending.y };
+    if (!this.state.isCompleted && !this.state.timelapseActive) {
+      this.overlay.addTrailPoint(
+        pending.x,
+        pending.y,
+        this.getColorHex(this.state.activeNumberId),
+        nowMs,
+      );
+      this.tryPaintAtScreen(pending.x, pending.y, nowMs, true);
+    }
   }
 
   get pointerUv(): readonly [number, number] {
@@ -165,6 +201,7 @@ export class PaintController {
       this.pointerUvValue = [uv.u, uv.v];
 
       if (this.activePointers.size === 2) {
+        this.clearPendingTouchPaint();
         const pts = [...this.activePointers.values()];
         const p0 = pts[0];
         const p1 = pts[1];
@@ -215,11 +252,25 @@ export class PaintController {
         this.activeGesture = 'none';
       } else {
         this.activeGesture = 'paint';
-        this.lastPaintPoint = { x: pt.x, y: pt.y };
-        const nowMs = performance.now();
-        if (!this.state.isCompleted) {
-          this.overlay.addTrailPoint(pt.x, pt.y, this.getColorHex(this.state.activeNumberId), nowMs);
-          this.tryPaintAtScreen(pt.x, pt.y, nowMs, true);
+        if (event.pointerType === 'touch') {
+          this.clearPendingTouchPaint();
+          const timerId = window.setTimeout(() => {
+            this.commitPendingTouchPaint();
+          }, 60);
+          this.pendingTouchPaint = {
+            pointerId: event.pointerId,
+            x: pt.x,
+            y: pt.y,
+            timerId,
+          };
+          this.lastPaintPoint = null;
+        } else {
+          this.lastPaintPoint = { x: pt.x, y: pt.y };
+          const nowMs = performance.now();
+          if (!this.state.isCompleted) {
+            this.overlay.addTrailPoint(pt.x, pt.y, this.getColorHex(this.state.activeNumberId), nowMs);
+            this.tryPaintAtScreen(pt.x, pt.y, nowMs, true);
+          }
         }
       }
     });
@@ -264,18 +315,39 @@ export class PaintController {
         return;
       }
 
-      if (this.activeGesture === 'paint' && this.lastPaintPoint) {
-        const nowMs = performance.now();
-        if (!this.state.isCompleted && !this.state.timelapseActive) {
-          this.overlay.addTrailPoint(pt.x, pt.y, this.getColorHex(this.state.activeNumberId), nowMs);
-          this.paintInterpolated(this.lastPaintPoint, { x: pt.x, y: pt.y }, nowMs);
+      if (this.activeGesture === 'paint') {
+        if (this.pendingTouchPaint && this.pendingTouchPaint.pointerId === event.pointerId) {
+          const moved = Math.hypot(
+            pt.x - this.pendingTouchPaint.x,
+            pt.y - this.pendingTouchPaint.y,
+          );
+          if (moved <= 8) return;
+          this.commitPendingTouchPaint();
         }
-        this.lastPaintPoint = { x: pt.x, y: pt.y };
+        if (this.lastPaintPoint) {
+          const nowMs = performance.now();
+          if (!this.state.isCompleted && !this.state.timelapseActive) {
+            this.overlay.addTrailPoint(pt.x, pt.y, this.getColorHex(this.state.activeNumberId), nowMs);
+            this.paintInterpolated(this.lastPaintPoint, { x: pt.x, y: pt.y }, nowMs);
+          }
+          this.lastPaintPoint = { x: pt.x, y: pt.y };
+        }
       }
     });
 
     const endPointer = (event: PointerEvent): void => {
       const pt = this.getLocalCoords(event);
+
+      if (
+        this.pendingTouchPaint &&
+        this.pendingTouchPaint.pointerId === event.pointerId
+      ) {
+        if (event.type === 'pointerup' && this.activePointers.size === 1) {
+          this.commitPendingTouchPaint();
+        } else {
+          this.clearPendingTouchPaint();
+        }
+      }
 
       if (this.activeGesture === 'boxZoom' && this.boxStartPoint) {
         const minX = Math.min(this.boxStartPoint.x, pt.x);
@@ -339,6 +411,9 @@ export class PaintController {
     );
 
     window.addEventListener('keydown', (event) => {
+      if (this.callbacks.isOverlayOpen?.()) {
+        return;
+      }
       if (
         event.target instanceof HTMLInputElement ||
         event.target instanceof HTMLTextAreaElement ||

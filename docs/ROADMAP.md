@@ -77,16 +77,16 @@ Este documento rastrea el progreso real del proyecto por hitos. Cada vez que se 
 ---
 
 ## Hito 4 — Colección Multi-temática y Lanzamiento de Fase 1
-**Estado:** Pendiente
+**Estado:** Completado
 
-- [ ] Definir catálogo por categorías (*Paisajes reales*, *Paisajes ficticios* y *Arquitectura*) e incorporar 3–5 nuevas obras en distintos estilos pictóricos.
-- [ ] Diseñar pantalla de galería editorial y selector de modos/atmósferas.
-- [ ] Afinar onboarding instantáneo sin tutoriales invasivos.
-- [ ] Optimizar experiencia táctil/móvil (gesto pellizco, ergonomía de paleta y presupuestos de textura).
-- [ ] Realizar pruebas de rendimiento, calidad visual y compatibilidad en navegadores principales.
-- [ ] Preparar despliegue estático público de la Fase 1.
+- [x] Definir catálogo por categorías (*Paisajes reales*, *Paisajes ficticios* y *Arquitectura*) e incorporar 3–5 nuevas obras en distintos estilos pictóricos.
+- [x] Diseñar pantalla de galería editorial y selector de modos/atmósferas.
+- [x] Afinar onboarding instantáneo sin tutoriales invasivos.
+- [x] Optimizar experiencia táctil/móvil (gesto pellizco, ergonomía de paleta y presupuestos de textura).
+- [x] Realizar pruebas de rendimiento, calidad visual y compatibilidad en navegadores principales.
+- [x] Preparar despliegue estático público de la Fase 1.
 
-**Criterio de salida:** colección mediterránea completa, fluida en escritorio y móvil, lista para publicación web.
+**Criterio de salida:** colección multi-temática completa (6 obras), galería editorial, onboarding discreto, verificación automatizada y workflow de despliegue público listos para GitHub Pages.
 
 ---
 

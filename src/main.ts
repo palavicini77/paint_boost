@@ -15,7 +15,9 @@ import { WebGL2PaintRenderer } from './engine/renderer';
 import { TimelapseController } from './engine/timelapse';
 import { AtelierMode } from './modes/atelierMode';
 import { FlujoMode } from './modes/flujoMode';
+import { GalleryOverlay } from './ui/gallery';
 import { HudController } from './ui/hud';
+import { OnboardingRibbon } from './ui/onboarding';
 
 function showFatalError(message: string): void {
   const app = document.getElementById('app');
@@ -147,12 +149,15 @@ async function bootstrap(): Promise<void> {
   };
 
   let hud: HudController;
+  let gallery: GalleryOverlay;
+  let onboarding: OnboardingRibbon;
 
   const wireState = (targetState: PaintState): void => {
     for (const unsub of stateUnsubs) unsub();
     stateUnsubs = [
       targetState.events.on('regionPainted', ({ materialId, areaNorm }) => {
         sound.playMaterialPaint(materialId, areaNorm);
+        onboarding.sync(targetState, prefs.onboardingDismissed);
         saveCurrentProgress(false);
       }),
       targetState.events.on('activeNumberChanged', () => {
@@ -191,6 +196,7 @@ async function bootstrap(): Promise<void> {
         };
         storage.saveUnlocks(unlocks);
         hud.updateUnlocks(unlocks);
+        gallery.syncUnlocks(unlocks, state.atmosphere);
         if (firstUnlock) {
           hud.showToast('Desbloqueaste Horas del Sol');
         }
@@ -207,6 +213,7 @@ async function bootstrap(): Promise<void> {
         overlay.clearTrail();
         sound.setSeaAmbientActive(false);
         storage.clearProgress(targetState.artwork.id, targetState.gameMode);
+        onboarding.sync(targetState, prefs.onboardingDismissed);
       }),
     ];
   };
@@ -276,6 +283,7 @@ async function bootstrap(): Promise<void> {
       onToggleResonance: toggleResonance,
       onReframe: reframeAll,
       onEyedropperPick: handleEyedropperPick,
+      isOverlayOpen: () => gallery.isOpen,
     },
   );
 
@@ -314,6 +322,8 @@ async function bootstrap(): Promise<void> {
       wireState(state);
       hud.attachState(state);
       hud.updateUnlocks(unlocks);
+      gallery.syncUnlocks(unlocks, state.atmosphere);
+      onboarding.sync(state, prefs.onboardingDismissed);
     } catch (err) {
       console.error(err);
       hud.showToast('No se pudo cargar la obra seleccionada');
@@ -324,7 +334,44 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  const selectAtmosphere = (atmosphere: AtmosphereId): void => {
+    if (!canUseAtmosphere(atmosphere)) return;
+    updatePreferences({ lastAtmosphere: atmosphere });
+    state.setAtmosphere(atmosphere);
+    gallery.syncUnlocks(unlocks, atmosphere);
+  };
+
+  const unlockPreviewAtmospheres = (): void => {
+    unlocks = { ...unlocks, previewUnlocked: true };
+    storage.saveUnlocks(unlocks);
+    hud.updateUnlocks(unlocks);
+    gallery.syncUnlocks(unlocks, state.atmosphere);
+    hud.showToast('Vista previa de Horas del Sol activada');
+  };
+
+  onboarding = new OnboardingRibbon(hudRoot, () => {
+    updatePreferences({ onboardingDismissed: true });
+  });
+
+  gallery = new GalleryOverlay(hudRoot, ARTWORK_CATALOG, storage, {
+    onSelectSession: (artworkId, mode) => {
+      if (artworkId === state.artwork.id && mode === state.gameMode) return;
+      void switchSession(artworkId, mode);
+    },
+    onSelectAtmosphere: selectAtmosphere,
+    onUnlockPreviewAtmospheres: unlockPreviewAtmospheres,
+  });
+
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && gallery.isOpen) {
+      gallery.close();
+    }
+  });
+
   hud = new HudController(hudRoot, glCanvas, ARTWORK_CATALOG, state, camera, unlocks, {
+    onOpenGallery: () => {
+      gallery.open(state, unlocks);
+    },
     onSelectArtwork: (artworkId) => {
       void switchSession(artworkId, state.gameMode);
     },
@@ -332,17 +379,8 @@ async function bootstrap(): Promise<void> {
       if (mode === state.gameMode) return;
       void switchSession(state.artwork.id, mode);
     },
-    onSelectAtmosphere: (atmosphere) => {
-      if (!canUseAtmosphere(atmosphere)) return;
-      updatePreferences({ lastAtmosphere: atmosphere });
-      state.setAtmosphere(atmosphere);
-    },
-    onUnlockPreviewAtmospheres: () => {
-      unlocks = { ...unlocks, previewUnlocked: true };
-      storage.saveUnlocks(unlocks);
-      hud.updateUnlocks(unlocks);
-      hud.showToast('Vista previa de Horas del Sol activada');
-    },
+    onSelectAtmosphere: selectAtmosphere,
+    onUnlockPreviewAtmospheres: unlockPreviewAtmospheres,
     onToggleMute: toggleMute,
     onTriggerCompass: triggerCompass,
     onToggleResonance: toggleResonance,
@@ -364,6 +402,7 @@ async function bootstrap(): Promise<void> {
     onUpdatePreferences: updatePreferences,
   });
   hud.syncMuteButton(sound.muted);
+  onboarding.sync(state, prefs.onboardingDismissed);
   wireState(state);
 
   let isFirstResize = true;

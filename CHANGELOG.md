@@ -4,6 +4,25 @@ Todos los cambios notables de **Paint Boost** se documentarán en este archivo.
 
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto seguirá [Semantic Versioning](https://semver.org/lang/es/) a partir de su primera versión jugable.
 
+## [0.4.0] — Hito 4: Colección Multi-temática y Lanzamiento de Fase 1
+
+### Added
+- **Catálogo multi-temático de 6 obras** en 3 categorías (`Paisajes reales`, `Paisajes ficticios` y `Arquitectura`) con 4 nuevas pinturas en distintos estilos:
+  - **Bosque de Otoño en Kioto** (*Acuarela japonesa*, 26 tonos, 420 regiones).
+  - **Observatorio en las Nubes** (*Gouache pictórico*, 28 tonos, 430 regiones).
+  - **Jardín de Cristal** (*Acrílico luminoso*, 28 tonos, 440 regiones).
+  - **Puente al Atardecer** (*Óleo con espátula*, 26 tonos, 420 regiones).
+- **Miniaturas ligeras (`thumb.jpg`)** generadas por `tools/convert-artwork.mjs` (con soporte `--thumb-only` para preservar el progreso de obras existentes), todas entre 36 y 58 KB.
+- **Galería del Atelier** (`src/ui/gallery.ts`): modal editorial responsivo con filtros por categoría, selector integrado de modo (`Atelier`, `Flujo`, `Bruma`), selector compacto de *Horas del Sol* y estado/porcentaje guardado en vivo por `(obra, modo)`.
+- **Onboarding instantáneo no invasivo** (`src/ui/onboarding.ts`): cinta discreta de 1 línea adaptable a táctil/escritorio que se auto-oculta y persiste (`onboardingDismissed`) tras pintar 3 regiones.
+- **Verificador automatizado del catálogo** (`tools/verify-catalog.mjs`, `npm run verify`) validando archivos, esquema, rangos de color/región, radios inscritos `>= 5.0 px` y presupuestos de peso.
+- **Despliegue estático automatizado** con GitHub Pages (`.github/workflows/deploy.yml`).
+
+### Changed
+- **Ergonomía táctil y móvil:** retardo inteligente de 60 ms solo para inicio de toque (`pointerType === 'touch'`) para evitar pinceladas accidentales al iniciar pellizco de 2 dedos, `safe-area-inset-bottom` en la barra móvil, menú `<select>` agrupado por `<optgroup>` y bloqueo de atajos cuando la galería está abierta.
+- **Robustez WebGL2:** verificación explícita de `gl.MAX_TEXTURE_SIZE >= 2048` al iniciar `WebGL2PaintRenderer`.
+- **Limpieza:** eliminado módulo obsoleto sin uso `src/engine/parallax.ts`.
+
 ## [Unreleased]
 
 ### Added

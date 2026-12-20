@@ -8,7 +8,8 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "convert:artwork": "node tools/convert-artwork.mjs"
+    "convert:artwork": "node tools/convert-artwork.mjs",
+    "verify": "node tools/verify-catalog.mjs"
   },
   "devDependencies": {
     "jpeg-js": "^0.4.4",

@@ -20,9 +20,16 @@ Temáticas previstas para la expansión:
 - **Paisajes ficticios:** mundos abstractos, oníricos y futuristas.
 - **Arquitectura:** edificios históricos, puentes, interiores y máquinas.
 
-Obras actuales incluidas:
-- **Terraza sobre el Egeo** *(Acuarela y gouache · 26 colores · 420 regiones)*.
-- **Callejón de Amalfi** *(Óleo impresionista · 28 colores · 440 regiones)*.
+Obras incluidas en la colección de lanzamiento (**Fase 1 — 6 obras**):
+- **Paisajes reales**
+  - **Terraza sobre el Egeo** *(Acuarela y gouache · 26 tonos · 420 regiones)*.
+  - **Callejón de Amalfi** *(Óleo impresionista · 28 tonos · 440 regiones)*.
+  - **Bosque de Otoño en Kioto** *(Acuarela japonesa · 26 tonos · 420 regiones)*.
+- **Paisajes ficticios**
+  - **Observatorio en las Nubes** *(Gouache pictórico · 28 tonos · 430 regiones)*.
+  - **Jardín de Cristal** *(Acrílico luminoso · 28 tonos · 440 regiones)*.
+- **Arquitectura**
+  - **Puente al Atardecer** *(Óleo con espátula · 26 tonos · 420 regiones)*.
 
 ## Modos de juego
 
@@ -57,15 +64,25 @@ Requisitos: Node.js 20+ (en Windows PowerShell usa `npm.cmd` si la política de 
 ```bash
 npm.cmd install
 npm.cmd run dev        # Servidor de desarrollo con HMR
+npm.cmd run verify     # Verifica esquema, radios mínimos y pesos del catálogo
 npm.cmd run typecheck  # Verificación estricta de TypeScript
 npm.cmd run build      # Typecheck + build de producción en dist/
 npm.cmd run preview    # Vista previa del build
 ```
 
+## Despliegue público (GitHub Pages)
+
+El repositorio incluye el workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) que ejecuta `npm run verify` y `npm run build` en cada *push* a `main` y publica `dist/` con rutas relativas (`base: './'`).
+
+Para activar el sitio público en `https://palavicini77.github.io/paint_boost/`:
+1. Ve a **Settings → Pages** en GitHub.
+2. En **Build and deployment → Source**, elige **GitHub Actions**.
+3. Ejecuta el workflow o realiza un *push* a `main`.
+
 ## Estado actual
 
-- **Hito actual:** pivote a **Obras Realistas (Opción A)** completado tras el Hito 3.
-- **Pipeline de arte real:** `npm.cmd run convert:artwork` transforma ilustraciones/pinturas reales en `art.jpg`, `id-map.png` (sin pérdida), `lines.png` y `artwork.json` con paletas ricas (26–28 colores) y fusión de micro-regiones.
-- **Legibilidad y ergonomía editorial:** *Distance Transform* (Chamfer 3–4) para centrar cada número en el círculo inscrito máximo, **tramado diagonal en GPU**, **brújula guía** (`G`) con auto-zoom adaptativo, **miniatura de referencia fija** (no ampliable), **enfoque por bloques 3×2** o **recuadro libre (`Z`)**, **paleta lateral *slim*** con filtro *"Solo en vista/zona"*, barra superior con **iconos SVG**, **cuentagotas (`Alt + clic`)** y micro-aviso al tocar otro número.
-- **Modos activos (Fase 1):** **Atelier** (zen clásico), **Flujo** (Armonía, audio adaptativo y *Gota de Resonancia* `Q`), **Bruma** (neblina luminosa con aura) y **Horas del Sol** (4 atmósferas), más persistencia local `v2`, timelapse (~8 s) y postal PNG.
-- **Próximo paso:** iniciar `Hito 4 — Colección y Lanzamiento de Fase 1` (más temáticas/estilos, galería editorial visual, pulido móvil y despliegue estático).
+- **Hito actual:** **Hito 4 — Colección Multi-temática y Lanzamiento de Fase 1** completado.
+- **Colección y galería:** 6 obras realistas en 3 categorías (*Paisajes reales*, *Paisajes ficticios* y *Arquitectura*), miniaturas optimizadas (`thumb.jpg` de 36–58 KB) y **Galería del Atelier** con filtros, progreso guardado por modo y selector de *Horas del Sol*.
+- **Onboarding y ergonomía:** cinta discreta de 1 línea que se oculta automáticamente al pintar 3 regiones, protección táctil contra pinceladas accidentales al iniciar pellizco de 2 dedos, guardia `MAX_TEXTURE_SIZE` en WebGL2 y paleta lateral *slim* adaptable a móvil.
+- **Verificación y publicación:** script `npm.cmd run verify` (`tools/verify-catalog.mjs`), smoke test sobre `vite preview` y despliegue automatizado en GitHub Pages.
+- **Próximo paso:** `Hito 5 — Fase 2: Modo "Diorama Blanco" (3D)` con Three.js diferido.
