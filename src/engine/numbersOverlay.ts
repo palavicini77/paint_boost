@@ -1,5 +1,7 @@
 import type { PaintState } from '../core/state';
 import type { Camera2D } from './camera';
+import type { CompassGuide } from './compass';
+import type { RegionIdMap } from './idMap';
 import { computeLayerParallax } from './parallax';
 
 interface TrailPoint {
@@ -9,9 +11,12 @@ interface TrailPoint {
   readonly colorHex: string;
 }
 
+const BRUMA_LABEL_RADIUS = 0.21;
+
 /**
- * Overlay 2D sincronizado para tipografía nítida de números de la capa activa
- * (anclados con parallax exacto) y estela suave del pincel.
+ * Overlay 2D sincronizado para tipografía nítida de números (con oclusión
+ * multicapa, aura de Bruma, modo alto contraste y tema nocturno), estela
+ * suave del pincel y pulso de la brújula guía.
  */
 export class NumbersOverlay {
   private readonly canvas: HTMLCanvasElement;
@@ -59,6 +64,9 @@ export class NumbersOverlay {
   render(
     state: PaintState,
     camera: Camera2D,
+    idMap: RegionIdMap,
+    compass: CompassGuide,
+    pointerUv: readonly [number, number],
     pointerNorm: readonly [number, number],
     nowMs: number,
   ): void {
@@ -68,29 +76,59 @@ export class NumbersOverlay {
 
     const camZoom = camera.state.zoom;
     const activeNum = state.activeNumberId;
-    const activeLayer = state.activeLayer;
+    const isLayered = state.isLayeredMode;
+    const isBruma = state.gameMode === 'bruma';
+    const isNight = state.atmosphere === 'night';
+    const highContrast = state.highContrastNumbers;
 
-    // 1. Números únicamente de la capa activa (ocultos en timelapse o modo Admirar).
     if (state.hudVisible && !state.timelapseActive && !state.isCompleted) {
-      const layerDef = state.artwork.layerByIndex.get(activeLayer);
-      const [px, py] = computeLayerParallax(
-        pointerNorm[0],
-        pointerNorm[1],
-        layerDef?.parallax ?? 0,
-        state.reducedMotion,
-      );
-
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
       for (const region of state.artwork.regions) {
-        if (region.layer !== activeLayer) continue;
+        if (isLayered && region.layer !== state.activeLayer) continue;
 
         const progress = state.getRegionProgress(region.id, nowMs);
         if (progress >= 0.45) continue;
 
+        const layerDef = state.artwork.layerByIndex.get(region.layer);
+        const [px, py] = computeLayerParallax(
+          pointerNorm[0],
+          pointerNorm[1],
+          layerDef?.parallax ?? 0,
+          state.reducedMotion,
+        );
+        const frameU = region.labelU + px;
+        const frameV = region.labelV + py;
+
+        // Ocultar números enterrados bajo una capa opaca superior en modos multicapa.
+        if (
+          !isLayered &&
+          idMap.isOccludedByHigherOpaqueLayer(
+            frameU,
+            frameV,
+            region.layer,
+            pointerNorm,
+            state.reducedMotion,
+            state.artwork.regionById,
+          )
+        ) {
+          continue;
+        }
+
+        // En Bruma, revelar números solo dentro del aura alrededor del cursor.
+        let brumaAlpha = 1;
+        if (isBruma) {
+          const du = (frameU - pointerUv[0]) * camera.artworkAspect;
+          const dv = frameV - pointerUv[1];
+          const dist = Math.hypot(du, dv);
+          if (dist > BRUMA_LABEL_RADIUS * 1.25) continue;
+          brumaAlpha = Math.max(0, 1 - Math.max(0, dist - BRUMA_LABEL_RADIUS * 0.4) / (BRUMA_LABEL_RADIUS * 0.85));
+          if (brumaAlpha <= 0.04) continue;
+        }
+
         const fadeByPaint = 1 - Math.min(1, progress / 0.42);
-        const screen = camera.artworkUvToScreen(region.labelU + px, region.labelV + py);
+        const screen = camera.artworkUvToScreen(frameU, frameV);
 
         if (
           screen.x < -40 ||
@@ -109,34 +147,68 @@ export class NumbersOverlay {
         const zoomFade = Math.min(1, (minDim - 12) / 16);
 
         const isActive = region.numberId === activeNum;
-        const baseAlpha = isActive ? 0.96 : 0.48;
-        const alpha = baseAlpha * fadeByPaint * zoomFade;
+        const baseAlpha = highContrast
+          ? isActive
+            ? 1
+            : 0.82
+          : isActive
+            ? 0.96
+            : 0.48;
+        const alpha = baseAlpha * fadeByPaint * zoomFade * brumaAlpha;
         if (alpha <= 0.03) continue;
 
-        const fontSize = Math.max(10, Math.min(18, Math.round(minDim * 0.25 + 6)));
+        const baseSize = Math.max(10, Math.min(18, Math.round(minDim * 0.25 + 6)));
+        const fontSize = highContrast ? Math.min(20, baseSize + 2) : baseSize;
 
         ctx.save();
         ctx.globalAlpha = alpha;
 
-        if (isActive) {
-          const haloRadius = fontSize * 0.8;
+        if (isActive || highContrast) {
+          const haloRadius = fontSize * (highContrast ? 0.86 : 0.8);
           ctx.beginPath();
           ctx.arc(screen.x, screen.y, haloRadius, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(255, 252, 245, 0.9)';
-          ctx.fill();
-          ctx.lineWidth = 1.4;
-          ctx.strokeStyle = 'rgba(30, 111, 168, 0.58)';
-          ctx.stroke();
+          if (highContrast) {
+            ctx.fillStyle = isActive
+              ? '#111A24'
+              : isNight
+                ? 'rgba(18, 28, 46, 0.9)'
+                : 'rgba(255, 255, 255, 0.94)';
+            ctx.fill();
+            ctx.lineWidth = isActive ? 2 : 1.2;
+            ctx.strokeStyle = isActive ? '#F4C458' : isNight ? 'rgba(255,255,255,0.45)' : 'rgba(17,26,36,0.4)';
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = isNight ? 'rgba(20, 30, 52, 0.9)' : 'rgba(255, 252, 245, 0.9)';
+            ctx.fill();
+            ctx.lineWidth = 1.4;
+            ctx.strokeStyle = isNight ? 'rgba(244, 196, 98, 0.72)' : 'rgba(30, 111, 168, 0.58)';
+            ctx.stroke();
+          }
         }
 
-        ctx.font = `${isActive ? 700 : 500} ${fontSize}px ui-serif, Georgia, Cambria, serif`;
-        ctx.fillStyle = isActive ? '#1C2A39' : '#43505F';
+        ctx.font = `${isActive || highContrast ? 700 : 500} ${fontSize}px ${
+          highContrast ? 'Inter, system-ui, sans-serif' : 'ui-serif, Georgia, Cambria, serif'
+        }`;
+        if (highContrast) {
+          ctx.fillStyle = isActive ? '#FFF9E8' : isNight ? '#F4EFE4' : '#111A24';
+        } else {
+          ctx.fillStyle = isNight
+            ? isActive
+              ? '#FFE9B3'
+              : '#CBD8EE'
+            : isActive
+              ? '#1C2A39'
+              : '#43505F';
+        }
         ctx.fillText(String(region.numberId), screen.x, screen.y + 0.5);
         ctx.restore();
       }
     }
 
-    // 2. Estela sutil del pincel al arrastrar.
+    // 2. Brújula / pulso guía suave.
+    compass.render(ctx, this.cssWidth, this.cssHeight, state, camera, pointerNorm, nowMs);
+
+    // 3. Estela sutil del pincel al arrastrar.
     if (!state.reducedMotion && !state.timelapseActive && this.trail.length > 0) {
       const lifeMs = 340;
       while (this.trail.length > 0 && nowMs - (this.trail[0]?.bornMs ?? 0) > lifeMs) {

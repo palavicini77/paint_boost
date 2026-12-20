@@ -12,6 +12,76 @@ export type RgbColor = readonly [number, number, number];
 
 export type AmbientKey = 'sea' | 'village' | 'foliage' | 'lanterns';
 
+export type GameMode = 'atelier' | 'flujo' | 'bruma';
+
+export type AtmosphereId = 'noon' | 'sunset' | 'night' | 'dawn';
+
+export interface AtmosphereDef {
+  readonly id: AtmosphereId;
+  readonly name: string;
+  readonly shortName: string;
+  readonly description: string;
+  readonly uiTheme: 'light' | 'dark';
+  readonly previewHex: string;
+  readonly deskRgb: RgbColor;
+  readonly paperRgb: RgbColor;
+  readonly lineRgb: RgbColor;
+  readonly tintRgb: RgbColor;
+  /** [tintStrength, saturation, brightness, goldEmissive] */
+  readonly params: readonly [number, number, number, number];
+}
+
+export interface FlujoMetrics {
+  readonly harmony: number;
+  readonly resonanceCharge: number;
+  readonly resonanceReady: boolean;
+  readonly resonanceArmed: boolean;
+  readonly streak: number;
+  readonly peakStreak: number;
+  readonly precisionPct: number;
+}
+
+export interface CompassTarget {
+  readonly regionId: number;
+  readonly u: number;
+  readonly v: number;
+  readonly layer: number;
+  readonly startedAtMs: number;
+}
+
+export interface UserPreferences {
+  readonly muted: boolean;
+  readonly reducedMotionOverride: boolean | null;
+  readonly highContrastNumbers: boolean;
+  readonly lastArtworkId: string;
+  readonly lastMode: GameMode;
+  readonly lastAtmosphere: AtmosphereId;
+}
+
+export interface SavedProgress {
+  readonly version: 1;
+  readonly artworkId: string;
+  readonly mode: GameMode;
+  readonly strokes: ReadonlyArray<StrokeRecord>;
+  readonly activeLayer: number;
+  readonly activeNumberId: number;
+  readonly completed: boolean;
+  readonly updatedAt: number;
+}
+
+export interface FlujoBestRecord {
+  readonly peakStreak: number;
+  readonly precisionPct: number;
+}
+
+export interface UnlockData {
+  readonly version: 1;
+  readonly completedArtworkIds: ReadonlyArray<string>;
+  readonly sunHoursUnlocked: boolean;
+  readonly previewUnlocked: boolean;
+  readonly flujoBest: Readonly<Record<string, FlujoBestRecord>>;
+}
+
 export interface MaterialDef {
   readonly id: MaterialId;
   readonly numberId: number;
@@ -202,6 +272,17 @@ export interface AppEvents {
     readonly name: string;
     readonly roman: string;
   };
+  modeChanged: GameMode;
+  atmosphereChanged: AtmosphereId;
+  flujoUpdated: FlujoMetrics;
+  resonanceTriggered: {
+    readonly u: number;
+    readonly v: number;
+    readonly count: number;
+  };
+  compassTriggered: CompassTarget;
+  unlocksChanged: UnlockData;
+  preferencesChanged: UserPreferences;
   toolModeChanged: ToolMode;
   regionPainted: {
     readonly regionId: number;

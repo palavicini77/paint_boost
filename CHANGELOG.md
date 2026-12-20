@@ -7,6 +7,13 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 ## [Unreleased]
 
 ### Added
+- **Hito 3 — Modos Variantes y Pulido Zen-Arcade:**
+  - **Modo *Flujo*** (`src/modes/flujoMode.ts`): las 5 capas activas simultáneamente con *hit-test* inteligente que atraviesa capas translúcidas, medidor de *Armonía*, música adaptativa por capas en `SoundEngine` (pad suave, arpegios y armónicos de marimba), **Gota de Resonancia** (`Q`) con onda expansiva en GPU y cámara lenta, más métricas suaves de Fluidez y Precisión.
+  - **Modo *Bruma***: shader de neblina marina perlada (`OVERLAY_EFFECTS_FRAGMENT_SHADER`) que se aparta alrededor del cursor y revela contornos y números sin pintar mientras las zonas ya pintadas permanecen nítidas.
+  - **Modo *Horas del Sol*** (`src/materials/atmospheres.ts`): 4 atmósferas con gradación cromática en WebGL2 y temas CSS adaptativos (*Mediodía*, *Atardecer Terracota*, *Noche de Faroles* con pan de oro emisivo y estrellas/luciérnagas, y *Alba Pastel*), desbloqueables al completar cualquier obra (con opción de vista previa) y reflejadas en la postal PNG exportada.
+  - **Brújula guía** (`src/engine/compass.ts`, atajo `G`): enfoca suavemente una región pendiente prioritaria con pulso concéntrico y flechas direccionales cuando quedan ≤ 3 regiones fuera de encuadre.
+  - **Persistencia local** (`src/core/storage.ts`): almacenamiento versionado (`paint_boost:v1:*`) de progreso por `(obra, modo)` conservando trazos para el timelapse, desbloqueos, récords suaves de *Flujo* y preferencias.
+  - **Accesibilidad y contraste:** popover de ajustes con toggles de *Movimiento reducido* (combinado con `prefers-reduced-motion`) y *Alto contraste en números*, además de oclusión multicapa en `NumbersOverlay` para que no se superpongan etiquetas.
 - **Hito 2 — Materiales, Capas y Cuadro Piloto (*"Terraza sobre el Egeo"*):**
   - Pipeline WebGL2 multipase de **5 capas independientes con *parallax* sincronizado** entre renderizado, *hit-test* `O(1)`, capa ambiental y etiquetas numéricas (`src/engine/parallax.ts`, `src/engine/renderer.ts`, `src/engine/idMap.ts`).
   - Textura de estado `uRegionState` ampliada a 3 filas (`512×3`, `RGBA32F`) con soporte para `opacity` translúcida, onda luminosa de material completado (`flashWave`) y bandera de despertar ambiental (`ambientAwake`).

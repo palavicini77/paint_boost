@@ -5,16 +5,20 @@ const SCALE_HZ: ReadonlyArray<number> = [261.63, 293.66, 329.63, 392.0, 440.0, 5
 
 /**
  * Motor de audio táctil procedural con Web Audio API.
- * Sin archivos externos: genera texturas suaves por material, acordes de capítulo
- * y una cama sutil de brisa marina cuando despierta la Capa 2.
+ * Incluye firma sonora por material, brisa marina ambiental y capas musicales
+ * adaptativas que responden al medidor de Armonía en modo Flujo.
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private seaGain: GainNode | null = null;
+  private padGain: GainNode | null = null;
   private seaStarted = false;
   private seaWanted = false;
+  private padStarted = false;
+  private harmonyLevel = 0;
+  private arpStep = 0;
   private mutedValue = false;
   private lastPaintMs = 0;
 
@@ -30,7 +34,9 @@ export class SoundEngine {
       return;
     }
 
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
 
     const ctx = new AudioCtx();
@@ -38,7 +44,7 @@ export class SoundEngine {
     masterGain.gain.value = this.mutedValue ? 0 : 0.42;
     masterGain.connect(ctx.destination);
 
-    // Buffer de ruido rosa/suave reutilizable para papel, cal y brisa marina.
+    // Buffer de ruido rosa suave para papel, cal y brisa marina.
     const length = ctx.sampleRate * 2;
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -57,9 +63,8 @@ export class SoundEngine {
     this.masterGain = masterGain;
     this.noiseBuffer = buffer;
 
-    if (this.seaWanted) {
-      this.startSeaBed();
-    }
+    if (this.seaWanted) this.startSeaBed();
+    if (this.harmonyLevel > 0.05) this.ensureHarmonyPad();
   }
 
   setMuted(muted: boolean): void {
@@ -88,6 +93,49 @@ export class SoundEngine {
     }
   }
 
+  setHarmonyLevel(level: number): void {
+    const clamped = Math.max(0, Math.min(1, level));
+    this.harmonyLevel = clamped;
+    if (!this.ctx || !this.masterGain) return;
+    if (clamped > 0.05 && !this.padStarted) {
+      this.ensureHarmonyPad();
+    }
+    if (this.padGain) {
+      const now = this.ctx.currentTime;
+      this.padGain.gain.cancelScheduledValues(now);
+      this.padGain.gain.setTargetAtTime(clamped * 0.065, now, 0.55);
+    }
+  }
+
+  private ensureHarmonyPad(): void {
+    if (!this.ctx || !this.masterGain || this.padStarted) return;
+    const ctx = this.ctx;
+    const padGain = ctx.createGain();
+    padGain.gain.value = 0.0;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 620;
+
+    // Acorde suave abierto Cmaj9 como cama armónica en Flujo.
+    const freqs = [130.81, 196.0, 246.94, 293.66];
+    for (const freq of freqs) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const g = ctx.createGain();
+      g.gain.value = 0.25;
+      osc.connect(g);
+      g.connect(filter);
+      osc.start();
+    }
+
+    filter.connect(padGain);
+    padGain.connect(this.masterGain);
+    this.padGain = padGain;
+    this.padStarted = true;
+  }
+
   private startSeaBed(): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.seaStarted) return;
     const ctx = this.ctx;
@@ -100,7 +148,6 @@ export class SoundEngine {
     filter.frequency.value = 340;
     filter.Q.value = 0.6;
 
-    // LFO lento simulando olas lejanas.
     const lfo = ctx.createOscillator();
     const lfoGain = ctx.createGain();
     lfo.type = 'sine';
@@ -181,7 +228,6 @@ export class SoundEngine {
   playMaterialPaint(materialId: MaterialId, areaNorm: number): void {
     if (!this.ctx || this.mutedValue) return;
     const nowMs = performance.now();
-    // Limitar ráfaga en arrastres muy rápidos para mantener suavidad zen.
     if (nowMs - this.lastPaintMs < 55) return;
     this.lastPaintMs = nowMs;
 
@@ -222,6 +268,32 @@ export class SoundEngine {
         this.playTone((SCALE_HZ[7] ?? 659.25) * 2.0, 0.3, 'sine', 0.04, 0.02);
         break;
     }
+
+    // Capa musical adaptativa en modo Flujo según nivel de Armonía.
+    if (this.harmonyLevel > 0.28) {
+      const noteIdx = this.arpStep % SCALE_HZ.length;
+      this.arpStep++;
+      const freq = SCALE_HZ[noteIdx] ?? 392;
+      // Guitarra/cuerda suave desde Armonía media.
+      this.playTone(freq, 0.48, 'triangle', 0.035 + this.harmonyLevel * 0.04, 0.03);
+      // Armónicos de marimba en Armonía alta.
+      if (this.harmonyLevel > 0.65) {
+        this.playTone(freq * 2, 0.36, 'sine', 0.032, 0.09);
+      }
+    }
+  }
+
+  playResonanceDrop(): void {
+    this.playTone(196.0, 1.35, 'sine', 0.16, 0);
+    const cascade = [329.63, 392.0, 523.25, 659.25, 783.99, 1046.5];
+    cascade.forEach((hz, i) => {
+      this.playTone(hz, 0.85, i % 2 === 0 ? 'sine' : 'triangle', 0.07, 0.05 + i * 0.055);
+    });
+  }
+
+  playCompassPing(): void {
+    this.playTone(587.33, 0.35, 'sine', 0.07, 0);
+    this.playTone(880.0, 0.45, 'sine', 0.05, 0.06);
   }
 
   playNumberComplete(): void {
@@ -232,7 +304,12 @@ export class SoundEngine {
 
   playLayerComplete(layerIndex: number): void {
     const base = Math.max(0, Math.min(3, layerIndex - 1));
-    const notes = [SCALE_HZ[base], SCALE_HZ[base + 2], SCALE_HZ[base + 4], (SCALE_HZ[base] ?? 261.63) * 2];
+    const notes = [
+      SCALE_HZ[base],
+      SCALE_HZ[base + 2],
+      SCALE_HZ[base + 4],
+      (SCALE_HZ[base] ?? 261.63) * 2,
+    ];
     notes.forEach((hz, i) => {
       this.playTone(hz ?? 329.63, 0.85, 'sine', 0.09, i * 0.09);
     });
@@ -251,8 +328,10 @@ export class SoundEngine {
       this.ctx = null;
       this.masterGain = null;
       this.seaGain = null;
+      this.padGain = null;
       this.noiseBuffer = null;
       this.seaStarted = false;
+      this.padStarted = false;
     }
   }
 }

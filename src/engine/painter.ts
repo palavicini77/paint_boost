@@ -1,5 +1,6 @@
 import type { SoundEngine } from '../audio/soundEngine';
 import type { PaintState } from '../core/state';
+import type { FlujoMode } from '../modes/flujoMode';
 import type { Camera2D } from './camera';
 import type { RegionIdMap } from './idMap';
 import type { NumbersOverlay } from './numbersOverlay';
@@ -9,9 +10,16 @@ interface ActivePointer {
   y: number;
 }
 
+export interface PainterCallbacks {
+  readonly onToggleMute: () => void;
+  readonly onTriggerCompass: () => void;
+  readonly onToggleResonance: () => void;
+}
+
 /**
  * Controlador unificado de entrada (Pointer Events + rueda + atajos de teclado).
- * Soporta clic, arrastre fluido interpolado con parallax, paneo, zoom y pellizco táctil.
+ * Soporta clic, arrastre fluido interpolado con parallax, hit-test multicapa,
+ * Gota de Resonancia en modo Flujo y atajos `G`, `Q`, `M`, `H`, `R`, `1-8`.
  */
 export class PaintController {
   private readonly target: HTMLElement;
@@ -20,6 +28,8 @@ export class PaintController {
   private idMap: RegionIdMap;
   private readonly overlay: NumbersOverlay;
   private readonly sound: SoundEngine;
+  private flujo: FlujoMode;
+  private readonly callbacks: PainterCallbacks;
 
   private pointerUvValue: [number, number] = [0.5, 0.5];
   private pointerNormValue: [number, number] = [0.5, 0.5];
@@ -30,7 +40,6 @@ export class PaintController {
   private lastPanPoint: ActivePointer | null = null;
   private lastPinchDistance = 0;
   private lastPinchMid: ActivePointer | null = null;
-  private readonly onToggleMute: () => void;
 
   constructor(
     target: HTMLElement,
@@ -39,7 +48,8 @@ export class PaintController {
     idMap: RegionIdMap,
     overlay: NumbersOverlay,
     sound: SoundEngine,
-    onToggleMute: () => void,
+    flujo: FlujoMode,
+    callbacks: PainterCallbacks,
   ) {
     this.target = target;
     this.state = state;
@@ -47,14 +57,16 @@ export class PaintController {
     this.idMap = idMap;
     this.overlay = overlay;
     this.sound = sound;
-    this.onToggleMute = onToggleMute;
+    this.flujo = flujo;
+    this.callbacks = callbacks;
 
     this.bindEvents();
   }
 
-  setContext(state: PaintState, idMap: RegionIdMap): void {
+  setContext(state: PaintState, idMap: RegionIdMap, flujo: FlujoMode): void {
     this.state = state;
     this.idMap = idMap;
+    this.flujo = flujo;
     this.activeGesture = 'none';
     this.lastPaintPoint = null;
     this.lastPanPoint = null;
@@ -91,19 +103,42 @@ export class PaintController {
     return mat?.baseHex ?? '#1E6FA8';
   }
 
-  private tryPaintAtScreen(x: number, y: number, nowMs: number): void {
-    if (this.state.timelapseActive || this.state.isCompleted) return;
+  private tryPaintAtScreen(x: number, y: number, nowMs: number, isClick: boolean): boolean {
+    if (this.state.timelapseActive || this.state.isCompleted) return false;
     const uv = this.camera.screenToArtworkUv(x, y);
+
+    const activeLayer = this.state.isLayeredMode ? this.state.activeLayer : null;
     const hit = this.idMap.hitTest(
       uv.u,
       uv.v,
       this.pointerNormValue,
-      this.state.activeLayer,
+      activeLayer,
       this.state.reducedMotion,
+      activeLayer === null
+        ? {
+            regionById: this.state.artwork.regionById,
+            activeNumberId: this.state.activeNumberId,
+            isPainted: (id) => this.state.isRegionPainted(id),
+          }
+        : undefined,
     );
+
     if (hit.regionId > 0) {
-      this.state.paintRegion(hit.regionId, hit.sampleU, hit.sampleV, nowMs);
+      const painted = this.state.paintRegion(hit.regionId, hit.sampleU, hit.sampleV, nowMs);
+      if (isClick) {
+        const meta = this.state.artwork.regionById.get(hit.regionId);
+        const alreadyPainted = !painted && this.state.isRegionPainted(hit.regionId);
+        if (!alreadyPainted) {
+          this.flujo.recordAttempt(painted || meta?.numberId === this.state.activeNumberId);
+        }
+      }
+      return painted;
     }
+
+    if (isClick) {
+      this.flujo.recordAttempt(false);
+    }
+    return false;
   }
 
   private paintInterpolated(from: ActivePointer, to: ActivePointer, nowMs: number): void {
@@ -113,7 +148,7 @@ export class PaintController {
       const t = i / steps;
       const sx = from.x + (to.x - from.x) * t;
       const sy = from.y + (to.y - from.y) * t;
-      this.tryPaintAtScreen(sx, sy, nowMs);
+      this.tryPaintAtScreen(sx, sy, nowMs, false);
     }
   }
 
@@ -152,13 +187,17 @@ export class PaintController {
         this.activeGesture = 'pan';
         this.lastPanPoint = { x: pt.x, y: pt.y };
         this.target.classList.add('is-panning');
+      } else if (this.flujo.isResonanceArmed) {
+        const nowMs = performance.now();
+        this.flujo.triggerResonanceAt(uv.u, uv.v, nowMs);
+        this.activeGesture = 'none';
       } else {
         this.activeGesture = 'paint';
         this.lastPaintPoint = { x: pt.x, y: pt.y };
         const nowMs = performance.now();
         if (!this.state.isCompleted) {
           this.overlay.addTrailPoint(pt.x, pt.y, this.getActiveColorHex(), nowMs);
-          this.tryPaintAtScreen(pt.x, pt.y, nowMs);
+          this.tryPaintAtScreen(pt.x, pt.y, nowMs, true);
         }
       }
     });
@@ -271,6 +310,16 @@ export class PaintController {
         return;
       }
 
+      if (key === 'g') {
+        this.callbacks.onTriggerCompass();
+        return;
+      }
+
+      if (key === 'q') {
+        this.callbacks.onToggleResonance();
+        return;
+      }
+
       if (key === '+' || key === '=') {
         this.camera.zoomByFactor(1.2);
         return;
@@ -287,7 +336,7 @@ export class PaintController {
       }
 
       if (key === 'm') {
-        this.onToggleMute();
+        this.callbacks.onToggleMute();
       }
     });
 

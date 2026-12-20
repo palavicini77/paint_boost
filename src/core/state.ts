@@ -2,7 +2,9 @@ import { EventBus } from './events';
 import type {
   AmbientKey,
   AppEvents,
+  AtmosphereId,
   BuiltArtwork,
+  GameMode,
   LayerProgress,
   NumberProgress,
   RegionPaintEntry,
@@ -44,16 +46,28 @@ const AMBIENT_KEYS: ReadonlyArray<{ readonly key: AmbientKey; readonly layer: nu
   { key: 'lanterns', layer: 5 },
 ];
 
+export interface PaintStateOptions {
+  readonly mode?: GameMode;
+  readonly atmosphere?: AtmosphereId;
+  readonly reducedMotionOverride?: boolean | null;
+  readonly highContrastNumbers?: boolean;
+}
+
 export class PaintState {
   readonly artwork: BuiltArtwork;
   readonly events = new EventBus<AppEvents>();
 
   private activeNumberIdValue: number;
   private activeLayerValue: number;
+  private gameModeValue: GameMode;
+  private atmosphereValue: AtmosphereId;
   private toolModeValue: ToolMode = 'paint';
   private hudVisibleValue = true;
-  private reducedMotionValue = false;
+  private systemReducedMotion = false;
+  private reducedMotionOverrideValue: boolean | null = null;
+  private highContrastNumbersValue = false;
   private completedEmitted = false;
+  private restoredCompletedValue = false;
   private timelapseActiveValue = false;
   private startTimeMs = performance.now();
 
@@ -73,8 +87,12 @@ export class PaintState {
   private readonly mq: MediaQueryList | null = null;
   private readonly onMotionChange: ((event: MediaQueryListEvent) => void) | null = null;
 
-  constructor(artwork: BuiltArtwork) {
+  constructor(artwork: BuiltArtwork, options?: PaintStateOptions) {
     this.artwork = artwork;
+    this.gameModeValue = options?.mode ?? 'atelier';
+    this.atmosphereValue = options?.atmosphere ?? 'noon';
+    this.reducedMotionOverrideValue = options?.reducedMotionOverride ?? null;
+    this.highContrastNumbersValue = options?.highContrastNumbers ?? false;
     this.activeLayerValue = artwork.layers[0]?.index ?? 1;
 
     for (const layer of artwork.layers) {
@@ -109,15 +127,17 @@ export class PaintState {
     }
 
     this.activeNumberIdValue =
-      this.findFirstUnpaintedNumberInLayer(this.activeLayerValue) ??
+      (this.gameModeValue === 'atelier'
+        ? this.findFirstUnpaintedNumberInLayer(this.activeLayerValue)
+        : this.findFirstUnpaintedNumberGlobal()) ??
       artwork.palette[0]?.numberId ??
       1;
 
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
       this.mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-      this.reducedMotionValue = this.mq.matches;
+      this.systemReducedMotion = this.mq.matches;
       this.onMotionChange = (event: MediaQueryListEvent): void => {
-        this.reducedMotionValue = event.matches;
+        this.systemReducedMotion = event.matches;
         this.stateDirty = true;
       };
       this.mq.addEventListener('change', this.onMotionChange);
@@ -138,6 +158,32 @@ export class PaintState {
     return this.activeLayerValue;
   }
 
+  get gameMode(): GameMode {
+    return this.gameModeValue;
+  }
+
+  get isLayeredMode(): boolean {
+    return this.gameModeValue === 'atelier';
+  }
+
+  get atmosphere(): AtmosphereId {
+    return this.atmosphereValue;
+  }
+
+  get highContrastNumbers(): boolean {
+    return this.highContrastNumbersValue;
+  }
+
+  get reducedMotionOverride(): boolean | null {
+    return this.reducedMotionOverrideValue;
+  }
+
+  get reducedMotion(): boolean {
+    return this.reducedMotionOverrideValue !== null
+      ? this.reducedMotionOverrideValue
+      : this.systemReducedMotion;
+  }
+
   get maxLayerIndex(): number {
     const last = this.artwork.layers[this.artwork.layers.length - 1];
     return last?.index ?? 5;
@@ -149,10 +195,6 @@ export class PaintState {
 
   get hudVisible(): boolean {
     return this.hudVisibleValue;
-  }
-
-  get reducedMotion(): boolean {
-    return this.reducedMotionValue;
   }
 
   get timelapseActive(): boolean {
@@ -171,12 +213,41 @@ export class PaintState {
     return this.totalCount > 0 && this.paintedCount >= this.totalCount;
   }
 
+  get wasRestoredCompleted(): boolean {
+    return this.restoredCompletedValue;
+  }
+
   get strokes(): ReadonlyArray<StrokeRecord> {
     return this.strokeHistory;
   }
 
   isAmbientAwake(key: AmbientKey): boolean {
     return this.awakeAmbients.has(key);
+  }
+
+  setGameMode(mode: GameMode): void {
+    if (this.gameModeValue === mode) return;
+    this.gameModeValue = mode;
+    this.stateDirty = true;
+    this.events.emit('modeChanged', mode);
+  }
+
+  setAtmosphere(atmosphere: AtmosphereId): void {
+    if (this.atmosphereValue === atmosphere) return;
+    this.atmosphereValue = atmosphere;
+    this.stateDirty = true;
+    this.events.emit('atmosphereChanged', atmosphere);
+  }
+
+  setReducedMotionOverride(override: boolean | null): void {
+    if (this.reducedMotionOverrideValue === override) return;
+    this.reducedMotionOverrideValue = override;
+    this.stateDirty = true;
+  }
+
+  setHighContrastNumbers(enabled: boolean): void {
+    if (this.highContrastNumbersValue === enabled) return;
+    this.highContrastNumbersValue = enabled;
   }
 
   setActiveNumber(numberId: number): void {
@@ -214,7 +285,7 @@ export class PaintState {
     const source = this.timelapseActiveValue ? this.replayEntries : this.entries;
     const entry = source.get(regionId);
     if (!entry) return 0;
-    if (this.reducedMotionValue && !this.timelapseActiveValue) return 1;
+    if (this.reducedMotion && !this.timelapseActiveValue) return 1;
     if (entry.durationMs <= 0) return 1;
     const raw = (nowMs - entry.startedAtMs) / entry.durationMs;
     return easeOutCubic(raw);
@@ -254,6 +325,30 @@ export class PaintState {
       total,
       ratio: total > 0 ? painted / total : 1,
     };
+  }
+
+  findFirstUnpaintedNumberGlobal(): number | null {
+    for (const mat of this.artwork.palette) {
+      const p = this.getNumberProgress(mat.numberId);
+      if (p.total > 0 && p.painted < p.total) {
+        return mat.numberId;
+      }
+    }
+    return null;
+  }
+
+  findNextUnpaintedNumberGlobal(fromNumberId: number): number | null {
+    const palette = this.artwork.palette;
+    const startIdx = Math.max(0, palette.findIndex((p) => p.numberId === fromNumberId));
+    for (let step = 1; step <= palette.length; step++) {
+      const candidate = palette[(startIdx + step) % palette.length];
+      if (!candidate) continue;
+      const p = this.getNumberProgress(candidate.numberId);
+      if (p.total > 0 && p.painted < p.total) {
+        return candidate.numberId;
+      }
+    }
+    return null;
   }
 
   findFirstUnpaintedNumberInLayer(layerIndex: number): number | null {
@@ -297,22 +392,125 @@ export class PaintState {
     return null;
   }
 
+  findUnpaintedRegionsForActiveNumber(): ReadonlyArray<RegionRuntimeMeta> {
+    const list: RegionRuntimeMeta[] = [];
+    for (const region of this.artwork.regions) {
+      if (this.entries.has(region.id)) continue;
+      if (this.isLayeredMode && region.layer !== this.activeLayerValue) continue;
+      if (region.numberId !== this.activeNumberIdValue) continue;
+      list.push(region);
+    }
+    return list;
+  }
+
+  /**
+   * Encuentra la mejor región pendiente para la brújula guía.
+   * Prioriza las regiones del número activo (y capa activa en Atelier), y si
+   * ese número ya está completo, busca el siguiente número pendiente.
+   */
+  findGuideRegion(): RegionRuntimeMeta | null {
+    let candidates = this.findUnpaintedRegionsForActiveNumber();
+    if (candidates.length === 0) {
+      const nextNum = this.isLayeredMode
+        ? this.findFirstUnpaintedNumberInLayer(this.activeLayerValue)
+        : this.findFirstUnpaintedNumberGlobal();
+      if (nextNum !== null) {
+        this.setActiveNumber(nextNum);
+        candidates = this.findUnpaintedRegionsForActiveNumber();
+      }
+    }
+    if (candidates.length === 0) return null;
+
+    // Priorizar regiones pequeñas para ayudar cuando quedan detalles finos.
+    const sorted = [...candidates].sort((a, b) => a.areaNorm - b.areaNorm);
+    return sorted[0] ?? null;
+  }
+
+  /**
+   * Selecciona un racimo de regiones sin pintar alrededor de (centerU, centerV)
+   * para la cascada de la Gota de Resonancia en modo Flujo.
+   */
+  findRegionsForResonance(
+    centerU: number,
+    centerV: number,
+    maxCount = 9,
+  ): ReadonlyArray<RegionRuntimeMeta> {
+    const sameNumber: Array<{ meta: RegionRuntimeMeta; dist: number }> = [];
+    const others: Array<{ meta: RegionRuntimeMeta; dist: number }> = [];
+
+    for (const meta of this.artwork.regions) {
+      if (this.entries.has(meta.id)) continue;
+      const du = (meta.labelU - centerU) * this.artwork.aspectRatio;
+      const dv = meta.labelV - centerV;
+      const dist = Math.hypot(du, dv);
+      if (meta.numberId === this.activeNumberIdValue) {
+        sameNumber.push({ meta, dist });
+      } else {
+        others.push({ meta, dist });
+      }
+    }
+
+    sameNumber.sort((a, b) => a.dist - b.dist);
+    others.sort((a, b) => a.dist - b.dist);
+
+    const chosen: RegionRuntimeMeta[] = [];
+    for (const item of sameNumber) {
+      if (chosen.length >= maxCount) break;
+      chosen.push(item.meta);
+    }
+    for (const item of others) {
+      if (chosen.length >= maxCount) break;
+      if (item.dist <= 0.48) {
+        chosen.push(item.meta);
+      }
+    }
+    return chosen;
+  }
+
   paintRegion(regionId: number, originU: number, originV: number, nowMs: number): boolean {
     if (this.timelapseActiveValue) return false;
     const meta = this.artwork.regionById.get(regionId);
     if (!meta) return false;
-    // En modo Atelier solo se pinta la capa activa.
-    if (meta.layer !== this.activeLayerValue) return false;
+    if (this.isLayeredMode && meta.layer !== this.activeLayerValue) return false;
     if (meta.numberId !== this.activeNumberIdValue) return false;
     if (this.entries.has(regionId)) return false;
 
+    return this.commitRegionPaint(meta, originU, originV, nowMs);
+  }
+
+  /**
+   * Pinta una región por efecto especial (Gota de Resonancia) independientemente
+   * de la capa o número activo.
+   */
+  paintRegionForce(
+    regionId: number,
+    originU: number,
+    originV: number,
+    nowMs: number,
+    durationMsOverride?: number,
+  ): boolean {
+    if (this.timelapseActiveValue) return false;
+    const meta = this.artwork.regionById.get(regionId);
+    if (!meta || this.entries.has(regionId)) return false;
+    return this.commitRegionPaint(meta, originU, originV, nowMs, durationMsOverride);
+  }
+
+  private commitRegionPaint(
+    meta: RegionRuntimeMeta,
+    originU: number,
+    originV: number,
+    nowMs: number,
+    durationMsOverride?: number,
+  ): boolean {
     const u = clamp01(originU);
     const v = clamp01(originV);
-    const durationMs = this.reducedMotionValue ? 120 : meta.fillDurationMs;
+    const durationMs = this.reducedMotion
+      ? 110
+      : (durationMsOverride ?? meta.fillDurationMs);
     const maxRadius = computeMaxRadius(meta, u, v);
 
-    this.entries.set(regionId, {
-      regionId,
+    this.entries.set(meta.id, {
+      regionId: meta.id,
       startedAtMs: nowMs,
       durationMs,
       originU: u,
@@ -320,10 +518,8 @@ export class PaintState {
       maxRadius,
     });
 
-    this.paintedGlobalByNumber.set(
-      meta.numberId,
-      (this.paintedGlobalByNumber.get(meta.numberId) ?? 0) + 1,
-    );
+    const nextGlobalNumPainted = (this.paintedGlobalByNumber.get(meta.numberId) ?? 0) + 1;
+    this.paintedGlobalByNumber.set(meta.numberId, nextGlobalNumPainted);
 
     const nextLayerPainted = (this.paintedByLayer.get(meta.layer) ?? 0) + 1;
     this.paintedByLayer.set(meta.layer, nextLayerPainted);
@@ -334,7 +530,7 @@ export class PaintState {
 
     this.strokeHistory.push({
       timestampMs: Math.max(0, Math.round(nowMs - this.startTimeMs)),
-      regionId,
+      regionId: meta.id,
       originU: u,
       originV: v,
     });
@@ -342,7 +538,7 @@ export class PaintState {
     this.stateDirty = true;
 
     this.events.emit('regionPainted', {
-      regionId,
+      regionId: meta.id,
       layer: meta.layer,
       numberId: meta.numberId,
       materialId: meta.materialId,
@@ -351,14 +547,25 @@ export class PaintState {
       totalCount: this.totalCount,
     });
 
-    // Onda luminosa cuando se completa un material dentro de la capa activa.
-    const layerNumTotal = this.totalsByLayerAndNumber.get(layerNumKey) ?? 0;
-    if (layerNumTotal > 0 && nextLayerNumPainted >= layerNumTotal) {
-      this.materialFlashUntilMs.set(meta.numberId, nowMs + 950);
-      this.events.emit('numberCompleted', {
-        numberId: meta.numberId,
-        layer: meta.layer,
-      });
+    // En Atelier celebramos completar el número en la capa; en Flujo/Bruma al completarlo globalmente.
+    if (this.isLayeredMode) {
+      const layerNumTotal = this.totalsByLayerAndNumber.get(layerNumKey) ?? 0;
+      if (layerNumTotal > 0 && nextLayerNumPainted >= layerNumTotal) {
+        this.materialFlashUntilMs.set(meta.numberId, nowMs + 950);
+        this.events.emit('numberCompleted', {
+          numberId: meta.numberId,
+          layer: meta.layer,
+        });
+      }
+    } else {
+      const globalNumTotal = this.totalsGlobalByNumber.get(meta.numberId) ?? 0;
+      if (globalNumTotal > 0 && nextGlobalNumPainted >= globalNumTotal) {
+        this.materialFlashUntilMs.set(meta.numberId, nowMs + 950);
+        this.events.emit('numberCompleted', {
+          numberId: meta.numberId,
+          layer: meta.layer,
+        });
+      }
     }
 
     // Despertar grupos ambientales al completar ≥85% o 100% de su capa.
@@ -390,7 +597,96 @@ export class PaintState {
     return true;
   }
 
-  // --- Soporte de Timelapse (reproducción sobre mapa temporal sin borrar historial) ---
+  /**
+   * Restaura progreso persistido instantáneamente sin disparar sonidos ni toasts.
+   */
+  restoreFromStrokes(
+    strokes: ReadonlyArray<StrokeRecord>,
+    savedLayer?: number,
+    savedNumber?: number,
+  ): void {
+    this.entries.clear();
+    this.strokeHistory.length = 0;
+    this.awakeAmbients.clear();
+    this.materialFlashUntilMs.clear();
+
+    for (const mat of this.artwork.palette) {
+      this.paintedGlobalByNumber.set(mat.numberId, 0);
+    }
+    for (const layer of this.artwork.layers) {
+      this.paintedByLayer.set(layer.index, 0);
+      for (const mat of this.artwork.palette) {
+        this.paintedByLayerAndNumber.set(`${layer.index}:${mat.numberId}`, 0);
+      }
+    }
+
+    for (const stroke of strokes) {
+      const meta = this.artwork.regionById.get(stroke.regionId);
+      if (!meta || this.entries.has(meta.id)) continue;
+
+      const u = clamp01(stroke.originU);
+      const v = clamp01(stroke.originV);
+      this.entries.set(meta.id, {
+        regionId: meta.id,
+        startedAtMs: -10000,
+        durationMs: 1,
+        originU: u,
+        originV: v,
+        maxRadius: computeMaxRadius(meta, u, v),
+      });
+
+      this.paintedGlobalByNumber.set(
+        meta.numberId,
+        (this.paintedGlobalByNumber.get(meta.numberId) ?? 0) + 1,
+      );
+      this.paintedByLayer.set(
+        meta.layer,
+        (this.paintedByLayer.get(meta.layer) ?? 0) + 1,
+      );
+      const key = `${meta.layer}:${meta.numberId}`;
+      this.paintedByLayerAndNumber.set(
+        key,
+        (this.paintedByLayerAndNumber.get(key) ?? 0) + 1,
+      );
+
+      this.strokeHistory.push({
+        timestampMs: stroke.timestampMs,
+        regionId: meta.id,
+        originU: u,
+        originV: v,
+      });
+    }
+
+    for (const spec of AMBIENT_KEYS) {
+      const total = this.totalsByLayer.get(spec.layer) ?? 0;
+      const painted = this.paintedByLayer.get(spec.layer) ?? 0;
+      if (total > 0 && painted / total >= 0.85) {
+        this.awakeAmbients.add(spec.key);
+      }
+    }
+
+    if (savedLayer && this.artwork.layerByIndex.has(savedLayer)) {
+      this.activeLayerValue = savedLayer;
+    } else if (this.isLayeredMode) {
+      const next = this.findNextIncompleteLayer(0);
+      if (next !== null) this.activeLayerValue = next;
+    }
+
+    if (savedNumber && this.totalsGlobalByNumber.has(savedNumber)) {
+      this.activeNumberIdValue = savedNumber;
+    } else {
+      const candidate = this.isLayeredMode
+        ? this.findFirstUnpaintedNumberInLayer(this.activeLayerValue)
+        : this.findFirstUnpaintedNumberGlobal();
+      if (candidate !== null) this.activeNumberIdValue = candidate;
+    }
+
+    this.completedEmitted = this.isCompleted;
+    this.restoredCompletedValue = this.isCompleted;
+    this.stateDirty = true;
+  }
+
+  // --- Soporte de Timelapse ---
 
   beginTimelapseReplay(): void {
     this.timelapseActiveValue = true;
@@ -449,6 +745,7 @@ export class PaintState {
     const row1Offset = texWidth * 4;
     const row2Offset = texWidth * 8;
     const source = this.timelapseActiveValue ? this.replayEntries : this.entries;
+    const layered = this.isLayeredMode;
 
     for (const meta of this.artwork.regions) {
       const col = meta.id;
@@ -473,10 +770,11 @@ export class PaintState {
         target[idx0 + 3] = 0.05;
       }
 
+      const matchesLayer = !layered || meta.layer === this.activeLayerValue;
       const isHighlighted =
         !this.timelapseActiveValue &&
         !entry &&
-        meta.layer === this.activeLayerValue &&
+        matchesLayer &&
         meta.numberId === this.activeNumberIdValue
           ? 1
           : 0;
@@ -517,6 +815,7 @@ export class PaintState {
     this.materialFlashUntilMs.clear();
     this.strokeHistory.length = 0;
     this.completedEmitted = false;
+    this.restoredCompletedValue = false;
     this.timelapseActiveValue = false;
     this.startTimeMs = performance.now();
     this.hudVisibleValue = true;
@@ -533,7 +832,9 @@ export class PaintState {
 
     this.activeLayerValue = this.artwork.layers[0]?.index ?? 1;
     this.activeNumberIdValue =
-      this.findFirstUnpaintedNumberInLayer(this.activeLayerValue) ??
+      (this.isLayeredMode
+        ? this.findFirstUnpaintedNumberInLayer(this.activeLayerValue)
+        : this.findFirstUnpaintedNumberGlobal()) ??
       this.artwork.palette[0]?.numberId ??
       1;
     this.stateDirty = true;

@@ -93,6 +93,17 @@ export class Camera2D {
     this.clampTargetCenter();
   }
 
+  /**
+   * Enfoca suavemente un punto UV (ej. región guiada por la brújula).
+   */
+  focusOnArtworkUv(u: number, v: number, minRelativeZoom = 1.65): void {
+    const desiredZoom = Math.max(this.target.zoom, this.fitZoom * minRelativeZoom);
+    this.target.zoom = clamp(desiredZoom, this.minZoom, this.maxZoom);
+    this.target.x = u;
+    this.target.y = v;
+    this.clampTargetCenter();
+  }
+
   update(dtSec: number, reducedMotion: boolean): void {
     if (reducedMotion) {
       this.current.x = this.target.x;

@@ -29,8 +29,8 @@ interface DustMote {
 }
 
 /**
- * Capa ambiental viva 2D sincronizada con la cámara y el parallax de cada capa.
- * Despierta suavemente a medida que se completan los capítulos/grupos semánticos.
+ * Capa ambiental viva 2D sincronizada con la cámara, el parallax y la atmósfera
+ * activa de Horas del Sol.
  */
 export class AmbientOverlay {
   private readonly canvas: HTMLCanvasElement;
@@ -63,6 +63,15 @@ export class AmbientOverlay {
     speed: 0.012 + (i % 4) * 0.004,
     radius: 1.6 + (i % 3) * 0.9,
   }));
+
+  private readonly stars: ReadonlyArray<readonly [number, number, number]> = Array.from(
+    { length: 24 },
+    (_, i) => [
+      0.16 + ((i * 0.431) % 0.68),
+      0.06 + ((i * 0.293) % 0.32),
+      0.9 + (i % 3) * 0.65,
+    ],
+  );
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -98,7 +107,6 @@ export class AmbientOverlay {
 
     if (state.timelapseActive) return;
 
-    // Recortar todos los efectos ambientales al rectángulo del pliego.
     const tl = camera.artworkUvToScreen(0, 0);
     const br = camera.artworkUvToScreen(1, 1);
     const frameW = br.x - tl.x;
@@ -111,12 +119,32 @@ export class AmbientOverlay {
     ctx.clip();
 
     const reduced = state.reducedMotion;
+    const isNight = state.atmosphere === 'night';
+    const isSunset = state.atmosphere === 'sunset';
     const zoomScale = Math.max(0.55, Math.min(1.8, camera.relativeZoom));
 
     const seaAwake = state.isAmbientAwake('sea') || state.isCompleted;
     const villageAwake = state.isAmbientAwake('village') || state.isCompleted;
     const foliageAwake = state.isAmbientAwake('foliage') || state.isCompleted;
-    const lanternsAwake = state.isAmbientAwake('lanterns') || state.isCompleted;
+    const lanternsAwake = state.isAmbientAwake('lanterns') || state.isCompleted || isNight;
+
+    // 0. Estrellas tenues en Noche de Faroles.
+    if (isNight && state.gameMode !== 'bruma') {
+      const [px, py] = computeLayerParallax(pointerNorm[0], pointerNorm[1], 0.15, reduced);
+      for (let i = 0; i < this.stars.length; i++) {
+        const s = this.stars[i];
+        if (!s) continue;
+        const twinkle = reduced ? 0.65 : 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(timeSec * 1.8 + i * 2.1));
+        const pt = camera.artworkUvToScreen(s[0] + px, s[1] + py);
+        ctx.save();
+        ctx.globalAlpha = 0.58 * twinkle;
+        ctx.fillStyle = '#FFF6DC';
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, s[2] * zoomScale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
 
     // 1. Capa 2: destellos solares suaves sobre el mar.
     if (seaAwake) {
@@ -127,18 +155,20 @@ export class AmbientOverlay {
         [0.48, 0.58],
         [0.52, 0.62],
         [0.43, 0.65],
-        [0.58, 0.60],
+        [0.58, 0.6],
       ] as const;
 
       for (let i = 0; i < glints.length; i++) {
         const g = glints[i];
         if (!g) continue;
-        const pulse = reduced ? 0.5 : 0.3 + 0.7 * Math.pow(0.5 + 0.5 * Math.sin(timeSec * 2.2 + i * 1.4), 2);
+        const pulse = reduced
+          ? 0.5
+          : 0.3 + 0.7 * Math.pow(0.5 + 0.5 * Math.sin(timeSec * 2.2 + i * 1.4), 2);
         const pt = camera.artworkUvToScreen(g[0] + px, g[1] + py);
         const w = (16 + (i % 3) * 8) * zoomScale;
         ctx.save();
-        ctx.globalAlpha = 0.28 * pulse;
-        ctx.strokeStyle = '#FFF8DC';
+        ctx.globalAlpha = (isNight ? 0.22 : 0.3) * pulse;
+        ctx.strokeStyle = isSunset ? '#FFD4A3' : isNight ? '#BFD4FF' : '#FFF8DC';
         ctx.lineWidth = Math.max(1.2, 2.2 * zoomScale);
         ctx.lineCap = 'round';
         ctx.beginPath();
@@ -150,10 +180,10 @@ export class AmbientOverlay {
     }
 
     // 2. Capa 3: aves mediterráneas cruzando el horizonte.
-    if (villageAwake && !reduced) {
+    if (villageAwake && !reduced && !isNight) {
       const [px, py] = computeLayerParallax(pointerNorm[0], pointerNorm[1], 0.65, reduced);
       ctx.save();
-      ctx.strokeStyle = 'rgba(42, 56, 72, 0.56)';
+      ctx.strokeStyle = isSunset ? 'rgba(62, 34, 42, 0.56)' : 'rgba(42, 56, 72, 0.56)';
       ctx.lineCap = 'round';
 
       for (const bird of this.birds) {
@@ -173,17 +203,16 @@ export class AmbientOverlay {
       ctx.restore();
     }
 
-    // 3. Capa 4: pétalos de buganvilla flotando y respiración del gato.
+    // 3. Capa 4: pétalos de buganvilla y respiración sutil del gato.
     if (foliageAwake) {
       const [px, py] = computeLayerParallax(pointerNorm[0], pointerNorm[1], 1.0, reduced);
 
-      // Pétalos en movimiento suave con la brisa.
       if (!reduced) {
         for (const p of this.petals) {
           const v = 0.12 + ((p.v + timeSec * p.speedV) % 0.78);
           const u = p.u + Math.sin(timeSec * 1.1 + p.swayPhase) * p.swayAmp;
           const pt = camera.artworkUvToScreen(u + px, v + py);
-          const alpha = Math.sin(((v - 0.12) / 0.78) * Math.PI) * 0.62;
+          const alpha = Math.sin(((v - 0.12) / 0.78) * Math.PI) * (isNight ? 0.38 : 0.62);
           if (alpha <= 0.03) continue;
 
           ctx.save();
@@ -198,14 +227,13 @@ export class AmbientOverlay {
         }
       }
 
-      // Respiración sutil cálida sobre el gato si existe grupo semántico "cat".
       const hasCat = state.artwork.regions.some((r) => r.semanticGroup === 'cat');
       if (hasCat) {
         const catPt = camera.artworkUvToScreen(0.626 + px, 0.848 + py);
         const breath = reduced ? 1 : 0.88 + 0.18 * Math.sin(timeSec * 1.6);
         const r = 34 * zoomScale * breath;
         const grad = ctx.createRadialGradient(catPt.x, catPt.y, r * 0.1, catPt.x, catPt.y, r);
-        grad.addColorStop(0, 'rgba(255, 240, 196, 0.22)');
+        grad.addColorStop(0, 'rgba(255, 240, 196, 0.24)');
         grad.addColorStop(1, 'rgba(255, 240, 196, 0)');
         ctx.fillStyle = grad;
         ctx.beginPath();
@@ -214,22 +242,25 @@ export class AmbientOverlay {
       }
     }
 
-    // 4. Capa 5: halos cálidos de los faroles y motas doradas en los rayos solares.
+    // 4. Capa 5: halos cálidos de faroles y motas/luciérnagas.
     if (lanternsAwake) {
       const [px, py] = computeLayerParallax(pointerNorm[0], pointerNorm[1], 1.15, reduced);
       const lanternRegions = state.artwork.regions.filter(
         (r) => r.layer === 5 && r.semanticGroup === 'lanterns' && r.materialId === 'gold_leaf',
       );
+      const haloBoost = isNight ? 1.55 : isSunset ? 1.25 : 1.0;
 
       for (let i = 0; i < lanternRegions.length; i++) {
         const reg = lanternRegions[i];
         if (!reg) continue;
+        if (!isNight && !state.isRegionPainted(reg.id) && !state.isCompleted) continue;
+
         const pt = camera.artworkUvToScreen(reg.labelU + px, reg.labelV + py);
         const flicker = reduced ? 1 : 0.92 + 0.1 * Math.sin(timeSec * 3.1 + i * 2.2);
-        const radius = 58 * zoomScale * flicker;
+        const radius = 58 * haloBoost * zoomScale * flicker;
         const grad = ctx.createRadialGradient(pt.x, pt.y, 4 * zoomScale, pt.x, pt.y, radius);
-        grad.addColorStop(0, 'rgba(255, 232, 160, 0.42)');
-        grad.addColorStop(0.5, 'rgba(244, 196, 98, 0.16)');
+        grad.addColorStop(0, isNight ? 'rgba(255, 224, 132, 0.65)' : 'rgba(255, 232, 160, 0.42)');
+        grad.addColorStop(0.5, isNight ? 'rgba(244, 178, 72, 0.26)' : 'rgba(244, 196, 98, 0.16)');
         grad.addColorStop(1, 'rgba(244, 196, 98, 0)');
         ctx.fillStyle = grad;
         ctx.beginPath();
@@ -242,12 +273,12 @@ export class AmbientOverlay {
           const u = m.baseU + Math.sin(timeSec * 0.45 + m.phase) * 0.02;
           const v = 0.16 + ((m.baseV - timeSec * m.speed + 10) % 0.7);
           const pt = camera.artworkUvToScreen(u + px, v + py);
-          const alpha = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(timeSec * 1.9 + m.phase));
+          const alpha = 0.25 + 0.38 * (0.5 + 0.5 * Math.sin(timeSec * 1.9 + m.phase));
           ctx.save();
-          ctx.globalAlpha = alpha;
-          ctx.fillStyle = '#FFF4CE';
+          ctx.globalAlpha = isNight ? alpha * 1.25 : alpha;
+          ctx.fillStyle = isNight ? '#FFE28A' : isSunset ? '#FFD7A1' : '#FFF4CE';
           ctx.beginPath();
-          ctx.arc(pt.x, pt.y, m.radius * zoomScale, 0, Math.PI * 2);
+          ctx.arc(pt.x, pt.y, m.radius * (isNight ? 1.15 : 1) * zoomScale, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }

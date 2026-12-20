@@ -55,7 +55,7 @@ npm.cmd run preview    # Vista previa del build
 
 ## Estado actual
 
-- **Hito actual:** `Hito 2 — Materiales, Capas y Cuadro Piloto ("Terraza sobre el Egeo")` completado.
-- **Obra piloto jugable:** *"Terraza sobre el Egeo"* (`1600×1000`, 249 regiones en 5 capas con *parallax*), junto con el estudio breve *"Patio del Sol"* (57 regiones) en selector rápido.
-- **Características activas:** modo *Atelier* por capítulos I–V, shaders refinados de los 8 materiales mediterráneos, onda armónica al completar material, animaciones ambientales vivas (mar, aves, pétalos de buganvilla, gato, faroles y motas doradas), audio táctil procedural (Web Audio API), **timelapse automático** (~8 s) y exportación de **postal PNG** limpia.
-- **Próximo paso:** iniciar `Hito 3 — Modos Variantes y Pulido Zen-Arcade` (*Flujo*, *Bruma*, *Horas del Sol*, brújula guía y persistencia local).
+- **Hito actual:** `Hito 3 — Modos Variantes y Pulido Zen-Arcade` completado.
+- **Modos jugables (Fase 1):** **Atelier** (5 capítulos), **Flujo** (Armonía, audio adaptativo y *Gota de Resonancia* `Q`), **Bruma** (neblina luminosa con aura de exploración) y **Horas del Sol** (*Mediodía*, *Atardecer Terracota*, *Noche de Faroles* con pan de oro emisivo y *Alba Pastel*, con desbloqueo al completar una obra y vista previa opcional).
+- **Calidad de vida y accesibilidad:** **brújula guía** (`G`) con enfoque suave y flechas direccionales, persistencia local versionada (`localStorage`), exportación de postal PNG respetando la atmósfera elegida, y ajustes de *Movimiento reducido* y *Alto contraste en números*.
+- **Próximo paso:** iniciar `Hito 4 — Colección Mediterránea y Lanzamiento de Fase 1` (3–5 paisajes adicionales, galería editorial, pulido móvil y despliegue estático).

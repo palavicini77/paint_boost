@@ -3,14 +3,18 @@ import './ui/styles.css';
 import { ARTWORK_CATALOG, getArtworkSummary } from './artworks/catalog';
 import { SoundEngine } from './audio/soundEngine';
 import { PaintState } from './core/state';
+import { StorageService } from './core/storage';
+import type { AtmosphereId, GameMode, UserPreferences } from './core/types';
 import { AmbientOverlay } from './engine/ambientOverlay';
 import { Camera2D } from './engine/camera';
+import { CompassGuide } from './engine/compass';
 import { RegionIdMap } from './engine/idMap';
 import { NumbersOverlay } from './engine/numbersOverlay';
 import { PaintController } from './engine/painter';
 import { WebGL2PaintRenderer } from './engine/renderer';
 import { TimelapseController } from './engine/timelapse';
 import { AtelierMode } from './modes/atelierMode';
+import { FlujoMode } from './modes/flujoMode';
 import { HudController } from './ui/hud';
 
 function showFatalError(message: string): void {
@@ -47,27 +51,92 @@ function bootstrap(): void {
     throw new Error('No se encontraron los elementos base del lienzo en index.html.');
   }
 
+  const storage = new StorageService();
+  let prefs = storage.loadPreferences();
+  let unlocks = storage.loadUnlocks();
+
+  // Respetar bloqueo inicial de atmósferas alternativas si aún no se desbloquean.
+  const canUseAtmosphere = (atm: AtmosphereId): boolean =>
+    atm === 'noon' || unlocks.sunHoursUnlocked || unlocks.previewUnlocked;
+
+  if (!canUseAtmosphere(prefs.lastAtmosphere)) {
+    prefs = { ...prefs, lastAtmosphere: 'noon' };
+  }
+
   const sound = new SoundEngine();
+  sound.setMuted(prefs.muted);
+
   const ambient = new AmbientOverlay(ambientCanvas);
   const overlay = new NumbersOverlay(numbersCanvas);
+  const compass = new CompassGuide();
 
-  let artwork = getArtworkSummary('terraza-sobre-el-egeo').build();
-  let state = new PaintState(artwork);
-  let idMap = new RegionIdMap(artwork);
-  const camera = new Camera2D(artwork.aspectRatio);
-  const renderer = new WebGL2PaintRenderer(glCanvas, artwork);
+  const createStateFor = (artworkId: string, mode: GameMode): { state: PaintState; idMap: RegionIdMap } => {
+    const summary = getArtworkSummary(artworkId);
+    const artwork = summary.build();
+    const state = new PaintState(artwork, {
+      mode,
+      atmosphere: prefs.lastAtmosphere,
+      reducedMotionOverride: prefs.reducedMotionOverride,
+      highContrastNumbers: prefs.highContrastNumbers,
+    });
+
+    const saved = storage.loadProgress(artwork.id, mode);
+    if (saved && saved.strokes.length > 0) {
+      state.restoreFromStrokes(saved.strokes, saved.activeLayer, saved.activeNumberId);
+      if (state.isAmbientAwake('sea')) {
+        sound.setSeaAmbientActive(true);
+      }
+    }
+
+    const idMap = new RegionIdMap(artwork);
+    return { state, idMap };
+  };
+
+  let initial = createStateFor(prefs.lastArtworkId, prefs.lastMode);
+  let state = initial.state;
+  let idMap = initial.idMap;
+  const camera = new Camera2D(state.artwork.aspectRatio);
+  const renderer = new WebGL2PaintRenderer(glCanvas, state.artwork);
   let atelier = new AtelierMode(state);
+  let flujo = new FlujoMode(state, sound);
   let timelapse = new TimelapseController(state, camera);
-  let audioUnsubs: Array<() => void> = [];
+  let stateUnsubs: Array<() => void> = [];
 
   const startMs = performance.now();
   let lastMs = startMs;
 
-  const wireAudio = (targetState: PaintState): void => {
-    for (const unsub of audioUnsubs) unsub();
-    audioUnsubs = [
+  const saveCurrentProgress = (immediate = false): void => {
+    const snapshot = {
+      version: 1 as const,
+      artworkId: state.artwork.id,
+      mode: state.gameMode,
+      strokes: state.strokes,
+      activeLayer: state.activeLayer,
+      activeNumberId: state.activeNumberId,
+      completed: state.isCompleted,
+      updatedAt: Date.now(),
+    };
+    if (immediate) {
+      storage.saveProgress(snapshot);
+    } else {
+      storage.scheduleSaveProgress(snapshot, 300);
+    }
+  };
+
+  let hud: HudController;
+
+  const wireState = (targetState: PaintState): void => {
+    for (const unsub of stateUnsubs) unsub();
+    stateUnsubs = [
       targetState.events.on('regionPainted', ({ materialId, areaNorm }) => {
         sound.playMaterialPaint(materialId, areaNorm);
+        saveCurrentProgress(false);
+      }),
+      targetState.events.on('activeNumberChanged', () => {
+        saveCurrentProgress(false);
+      }),
+      targetState.events.on('layerChanged', () => {
+        saveCurrentProgress(false);
       }),
       targetState.events.on('numberCompleted', () => {
         sound.playNumberComplete();
@@ -80,27 +149,87 @@ function bootstrap(): void {
       }),
       targetState.events.on('artworkCompleted', () => {
         sound.playArtworkComplete();
+        saveCurrentProgress(true);
+
+        // Desbloquear Horas del Sol y registrar récords suaves de Flujo.
+        const completedSet = new Set(unlocks.completedArtworkIds);
+        completedSet.add(targetState.artwork.id);
+        const flujoBest = { ...unlocks.flujoBest };
+        if (targetState.gameMode === 'flujo') {
+          const metrics = flujo.metrics;
+          const prev = flujoBest[targetState.artwork.id];
+          if (!prev || metrics.peakStreak > prev.peakStreak || metrics.precisionPct > prev.precisionPct) {
+            flujoBest[targetState.artwork.id] = {
+              peakStreak: Math.max(prev?.peakStreak ?? 0, metrics.peakStreak),
+              precisionPct: Math.max(prev?.precisionPct ?? 0, metrics.precisionPct),
+            };
+          }
+        }
+        const firstUnlock = !unlocks.sunHoursUnlocked;
+        unlocks = {
+          version: 1,
+          completedArtworkIds: [...completedSet],
+          sunHoursUnlocked: true,
+          previewUnlocked: unlocks.previewUnlocked,
+          flujoBest,
+        };
+        storage.saveUnlocks(unlocks);
+        hud.updateUnlocks(unlocks);
+        if (firstUnlock) {
+          hud.showToast('Desbloqueaste Horas del Sol');
+        }
+
         window.setTimeout(() => {
-          if (state === targetState && targetState.isCompleted) {
+          if (state === targetState && targetState.isCompleted && !targetState.wasRestoredCompleted) {
             timelapse.start(performance.now());
           }
-        }, 650);
+        }, 700);
       }),
       targetState.events.on('stateReset', () => {
         timelapse.stop();
+        compass.clear();
         overlay.clearTrail();
         sound.setSeaAmbientActive(false);
+        storage.clearProgress(targetState.artwork.id, targetState.gameMode);
       }),
     ];
   };
 
-  let hud: HudController;
+  const updatePreferences = (partial: Partial<UserPreferences>): void => {
+    prefs = { ...prefs, ...partial };
+    storage.savePreferences(prefs);
+    if (partial.reducedMotionOverride !== undefined) {
+      state.setReducedMotionOverride(partial.reducedMotionOverride);
+    }
+    if (partial.highContrastNumbers !== undefined) {
+      state.setHighContrastNumbers(partial.highContrastNumbers);
+    }
+    if (partial.muted !== undefined) {
+      sound.setMuted(partial.muted);
+    }
+  };
 
   const toggleMute = (): boolean => {
     sound.unlock();
     const muted = sound.toggleMute();
+    updatePreferences({ muted });
     hud.syncMuteButton(muted);
     return muted;
+  };
+
+  const triggerCompass = (): void => {
+    sound.unlock();
+    const found = compass.trigger(state, camera, performance.now());
+    if (found) {
+      sound.playCompassPing();
+    } else {
+      hud.showToast('No quedan regiones pendientes');
+    }
+  };
+
+  const toggleResonance = (): void => {
+    sound.unlock();
+    flujo.toggleArmResonance();
   };
 
   const controller = new PaintController(
@@ -110,32 +239,61 @@ function bootstrap(): void {
     idMap,
     overlay,
     sound,
-    toggleMute,
+    flujo,
+    {
+      onToggleMute: toggleMute,
+      onTriggerCompass: triggerCompass,
+      onToggleResonance: toggleResonance,
+    },
   );
 
-  const loadArtworkById = (artworkId: string): void => {
-    const summary = getArtworkSummary(artworkId);
+  const switchSession = (artworkId: string, mode: GameMode): void => {
+    saveCurrentProgress(true);
+    storage.cancelPendingSave();
     timelapse.stop();
+    compass.clear();
+    flujo.dispose();
     atelier.dispose();
     state.dispose();
     overlay.clearTrail();
     sound.setSeaAmbientActive(false);
 
-    artwork = summary.build();
-    state = new PaintState(artwork);
-    idMap = new RegionIdMap(artwork);
-    renderer.loadArtwork(artwork);
+    updatePreferences({ lastArtworkId: artworkId, lastMode: mode });
+
+    const next = createStateFor(artworkId, mode);
+    state = next.state;
+    idMap = next.idMap;
+    renderer.loadArtwork(state.artwork);
     camera.reframe(true);
     atelier = new AtelierMode(state);
+    flujo = new FlujoMode(state, sound);
     timelapse = new TimelapseController(state, camera);
-    controller.setContext(state, idMap);
-    wireAudio(state);
+    controller.setContext(state, idMap, flujo);
+    wireState(state);
     hud.attachState(state);
+    hud.updateUnlocks(unlocks);
   };
 
-  hud = new HudController(hudRoot, glCanvas, ARTWORK_CATALOG, state, camera, {
-    onSelectArtwork: loadArtworkById,
+  hud = new HudController(hudRoot, glCanvas, ARTWORK_CATALOG, state, camera, unlocks, {
+    onSelectArtwork: (artworkId) => switchSession(artworkId, state.gameMode),
+    onSelectMode: (mode) => {
+      if (mode === state.gameMode) return;
+      switchSession(state.artwork.id, mode);
+    },
+    onSelectAtmosphere: (atmosphere) => {
+      if (!canUseAtmosphere(atmosphere)) return;
+      updatePreferences({ lastAtmosphere: atmosphere });
+      state.setAtmosphere(atmosphere);
+    },
+    onUnlockPreviewAtmospheres: () => {
+      unlocks = { ...unlocks, previewUnlocked: true };
+      storage.saveUnlocks(unlocks);
+      hud.updateUnlocks(unlocks);
+      hud.showToast('Vista previa de Horas del Sol activada');
+    },
     onToggleMute: toggleMute,
+    onTriggerCompass: triggerCompass,
+    onToggleResonance: toggleResonance,
     onReplayTimelapse: () => {
       timelapse.start(performance.now());
     },
@@ -145,11 +303,15 @@ function bootstrap(): void {
     onExportPostcard: async () => {
       const nowMs = performance.now();
       const blob = await renderer.exportPostcardBlob(state, (nowMs - startMs) / 1000, nowMs);
-      downloadBlob(blob, `${state.artwork.id}-postal.png`);
+      downloadBlob(blob, `${state.artwork.id}-${state.atmosphere}-postal.png`);
     },
+    onResetArtwork: () => {
+      state.reset();
+    },
+    onUpdatePreferences: updatePreferences,
   });
   hud.syncMuteButton(sound.muted);
-  wireAudio(state);
+  wireState(state);
 
   let isFirstResize = true;
   const handleResize = (): void => {
@@ -165,16 +327,39 @@ function bootstrap(): void {
   window.addEventListener('resize', handleResize);
   handleResize();
 
+  let simTimeSec = 0;
+
   const frame = (nowMs: number): void => {
-    const dtSec = Math.max(0.001, (nowMs - lastMs) / 1000);
+    const rawDtSec = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
     lastMs = nowMs;
-    const timeSec = (nowMs - startMs) / 1000;
+
+    flujo.update(rawDtSec, nowMs);
+    const timeScale = flujo.getTimeScale(nowMs);
+    simTimeSec += rawDtSec * timeScale;
 
     timelapse.update(nowMs);
-    camera.update(dtSec, state.reducedMotion);
-    renderer.render(state, camera, controller.pointerUv, controller.pointerNorm, timeSec, nowMs);
-    ambient.render(state, camera, controller.pointerNorm, timeSec);
-    overlay.render(state, camera, controller.pointerNorm, nowMs);
+    camera.update(rawDtSec, state.reducedMotion);
+
+    const ripple = flujo.getRippleState(nowMs);
+    renderer.render(
+      state,
+      camera,
+      controller.pointerUv,
+      controller.pointerNorm,
+      simTimeSec,
+      nowMs,
+      ripple,
+    );
+    ambient.render(state, camera, controller.pointerNorm, simTimeSec);
+    overlay.render(
+      state,
+      camera,
+      idMap,
+      compass,
+      controller.pointerUv,
+      controller.pointerNorm,
+      nowMs,
+    );
 
     window.requestAnimationFrame(frame);
   };
@@ -182,7 +367,9 @@ function bootstrap(): void {
   window.requestAnimationFrame(frame);
 
   window.addEventListener('beforeunload', () => {
+    saveCurrentProgress(true);
     timelapse.stop();
+    flujo.dispose();
     atelier.dispose();
     state.dispose();
     sound.dispose();

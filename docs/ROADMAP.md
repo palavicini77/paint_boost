@@ -49,14 +49,14 @@ Este documento rastrea el progreso real del proyecto por hitos. Cada vez que se 
 ---
 
 ## Hito 3 — Modos Variantes y Pulido Zen-Arcade
-**Estado:** Pendiente
+**Estado:** Completado
 
-- [ ] Implementar **Modo *Flujo*** (todas las capas activas, barra de *Armonía*, música adaptativa por capas y *Gota de Resonancia* en cámara lenta).
-- [ ] Implementar **Modo *Bruma*** (neblina blanca luminosa con aura dinámica alrededor del cursor).
-- [ ] Implementar **Modo *Horas del Sol*** (desbloqueo y cambio de shaders/atmósfera: *Mediodía*, *Atardecer Terracota*, *Noche de Faroles*, *Alba Pastel*).
-- [ ] Añadir brújula / pulso guía suave para localizar últimas regiones pendientes.
-- [ ] Implementar persistencia local de progreso, desbloqueos y preferencias.
-- [ ] Añadir soporte de `prefers-reduced-motion` y verificación de contraste/accesibilidad.
+- [x] Implementar **Modo *Flujo*** (todas las capas activas, barra de *Armonía*, música adaptativa por capas y *Gota de Resonancia* en cámara lenta).
+- [x] Implementar **Modo *Bruma*** (neblina blanca luminosa con aura dinámica alrededor del cursor).
+- [x] Implementar **Modo *Horas del Sol*** (desbloqueo y cambio de shaders/atmósfera: *Mediodía*, *Atardecer Terracota*, *Noche de Faroles*, *Alba Pastel*).
+- [x] Añadir brújula / pulso guía suave para localizar últimas regiones pendientes.
+- [x] Implementar persistencia local de progreso, desbloqueos y preferencias.
+- [x] Añadir soporte de `prefers-reduced-motion` y verificación de contraste/accesibilidad.
 
 **Criterio de salida:** los 4 modos de Fase 1 funcionan sobre la obra piloto y guardan el progreso correctamente en el navegador.
 
