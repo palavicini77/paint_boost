@@ -1,0 +1,88 @@
+# Roadmap de Paint Boost
+
+Este documento rastrea el progreso real del proyecto por hitos. Cada vez que se complete un entregable, se actualiza su casilla (`[x]`) y se registra el cambio en `CHANGELOG.md`.
+
+---
+
+## Hito 0 — Fundación, Documentación y Repositorio
+**Estado:** Completado
+
+- [x] Definir concepto central (*Pintar por números* evolucionado, zen + acento arcade).
+- [x] Acordar arquitectura de modos (*Atelier*, *Flujo*, *Bruma*, *Horas del Sol* y *Diorama Blanco*).
+- [x] Definir primer mundo (*Arquitectura Mediterránea*) y obra piloto (*"Terraza sobre el Egeo"*).
+- [x] Crear documentación fundacional (`README.md`, `GDD`, dirección de arte/audio, arquitectura, roadmap y convenciones).
+- [x] Crear configuración base del repositorio (`.gitignore`, `.editorconfig`).
+- [x] Inicializar repositorio Git en rama `main`, vincular `origin` y realizar commit inicial.
+
+**Criterio de salida:** documentación coherente, enlazada y versionada en Git.
+
+---
+
+## Hito 1 — Base Técnica y Motor de Pintura 2D (MVP)
+**Estado:** Pendiente
+
+- [ ] Inicializar proyecto Vite + TypeScript estricto + estructura base de `src/`.
+- [ ] Configurar lienzo WebGL2 con gestión de `devicePixelRatio`, resize y bucle de renderizado.
+- [ ] Implementar cámara 2D con zoom suave, *pan* con inercia y botón de reencuadre.
+- [ ] Implementar cargador y lector `O(1)` de *Region ID-Map* + `artwork.json`.
+- [ ] Construir `regionStateTexture` y shader base de expansión líquida dentro de bordes.
+- [ ] Implementar selección de número/color y pincel fluido (clic + arrastre seguro interpolado).
+- [ ] Preparar una escena de prueba geométrica mediterránea mínima para validar el MVP.
+
+**Criterio de salida:** se puede cargar una escena de prueba, hacer zoom/pan y pintar zonas por número con animación líquida a 60 FPS sin salirse de los bordes.
+
+---
+
+## Hito 2 — Materiales, Capas y Cuadro Piloto (*"Terraza sobre el Egeo"*)
+**Estado:** Pendiente
+
+- [ ] Implementar pipeline de 5 capas con *parallax* suave y desvanecimiento inteligente de números.
+- [ ] Desarrollar shaders para los materiales mediterráneos (cal, sombra azulada, acuarela Egeo, terracota al óleo, cerámica esmaltada, buganvilla, follaje y pan de oro).
+- [ ] Producir e integrar el activo final del cuadro piloto **"Terraza sobre el Egeo"** (180–320 regiones).
+- [ ] Implementar disparadores de animación ambiental (agua, veleros, aves, brisa y faroles).
+- [ ] Integrar audio táctil procedural base (Web Audio API) con firma sonora por material.
+- [ ] Completar **Modo *Atelier*** de principio a fin (progresión por las 5 capas).
+- [ ] Implementar **Timelapse automático** (~8 s) y exportación de postal final en PNG limpio.
+
+**Criterio de salida:** *"Terraza sobre el Egeo"* es jugable de inicio a fin en modo *Atelier* con calidad visual y sonora de galería.
+
+---
+
+## Hito 3 — Modos Variantes y Pulido Zen-Arcade
+**Estado:** Pendiente
+
+- [ ] Implementar **Modo *Flujo*** (todas las capas activas, barra de *Armonía*, música adaptativa por capas y *Gota de Resonancia* en cámara lenta).
+- [ ] Implementar **Modo *Bruma*** (neblina blanca luminosa con aura dinámica alrededor del cursor).
+- [ ] Implementar **Modo *Horas del Sol*** (desbloqueo y cambio de shaders/atmósfera: *Mediodía*, *Atardecer Terracota*, *Noche de Faroles*, *Alba Pastel*).
+- [ ] Añadir brújula / pulso guía suave para localizar últimas regiones pendientes.
+- [ ] Implementar persistencia local de progreso, desbloqueos y preferencias.
+- [ ] Añadir soporte de `prefers-reduced-motion` y verificación de contraste/accesibilidad.
+
+**Criterio de salida:** los 4 modos de Fase 1 funcionan sobre la obra piloto y guardan el progreso correctamente en el navegador.
+
+---
+
+## Hito 4 — Colección Mediterránea y Lanzamiento de Fase 1
+**Estado:** Pendiente
+
+- [ ] Crear y validar 3–5 paisajes mediterráneos adicionales (ej. molinos al viento, callejón con arcos, cala con barcas, patio de limoneros).
+- [ ] Diseñar pantalla de galería editorial y selector de modos/atmósferas.
+- [ ] Afinar onboarding instantáneo sin tutoriales invasivos.
+- [ ] Optimizar experiencia táctil/móvil (gesto pellizco, ergonomía de paleta y presupuestos de textura).
+- [ ] Realizar pruebas de rendimiento, calidad visual y compatibilidad en navegadores principales.
+- [ ] Preparar despliegue estático público de la Fase 1.
+
+**Criterio de salida:** colección mediterránea completa, fluida en escritorio y móvil, lista para publicación web.
+
+---
+
+## Hito 5 — Fase 2: Modo *"Diorama Blanco"* (3D)
+**Estado:** Futuro
+
+- [ ] Evaluar e integrar módulo Three.js con carga diferida (`src/diorama/`).
+- [ ] Construir primera maqueta arquitectónica blanca mediterránea en 3D.
+- [ ] Adaptar los materiales de *Paint Boost* a proyección de pintura en tiempo real sobre geometría 3D.
+- [ ] Implementar cámara orbital suave, sombras dinámicas e iluminación atmosférica.
+- [ ] Conectar desbloqueos entre obras 2D completadas y sus equivalentes en 3D.
+
+**Criterio de salida:** prototipo jugable del modo *Diorama Blanco* manteniendo la identidad sensorial de la Fase 1.
