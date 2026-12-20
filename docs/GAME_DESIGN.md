@@ -59,10 +59,10 @@ En lugar de colores planos, cada número de la paleta representa un material con
 
 Los modos comparten el mismo núcleo visual y los mismos paisajes; cada variante modifica el **ritmo**, la **visibilidad** o la **atmósfera**.
 
-### 3.1 *Atelier* — Modo principal (Zen por capas)
-- **Progresión:** el cuadro se divide en **5 capítulos** (una capa a la vez, de atrás hacia delante). Las capas futuras se insinúan como líneas muy suaves de lápiz/papel para dar contexto sin saturar la vista con cientos de números simultáneos.
-- **Ritmo:** cero reloj, cero penalizaciones. Ideal para sesiones contemplativas.
-- **Cierre:** al terminar la capa 5 (*Luz y Atmósfera*), la escena alcanza su máximo esplendor y se dispara el timelapse.
+### 3.1 *Atelier* — Modo principal (Zen clásico)
+- **Progresión:** lienzo realista completo (Opción A) sin recortes artificiales en capas. Paleta rica de **24–36 colores naturales** con tramado diagonal guía para detectar al instante cada celda del color seleccionado.
+- **Ritmo:** cero reloj, cero penalizaciones. Ideal para sesiones contemplativas admirando cómo la pintura real cobra vida progresivamente.
+- **Cierre:** al completar el 100% de la obra se reproduce el timelapse automático (~8 s) y se desbloquea *Horas del Sol*.
 
 ### 3.2 *Flujo* — Variante Zen-Arcade
 - **Progresión:** todas las capas están disponibles a la vez, permitiendo saltar libremente entre zonas del mismo material.

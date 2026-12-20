@@ -18,8 +18,8 @@ export interface PainterCallbacks {
 
 /**
  * Controlador unificado de entrada (Pointer Events + rueda + atajos de teclado).
- * Soporta clic, arrastre fluido interpolado con parallax, hit-test multicapa,
- * Gota de Resonancia en modo Flujo y atajos `G`, `Q`, `M`, `H`, `R`, `1-8`.
+ * Hit-test O(1) directo sobre la obra realista, arrastre interpolado seguro y
+ * Gota de Resonancia en modo Flujo.
  */
 export class PaintController {
   private readonly target: HTMLElement;
@@ -99,29 +99,14 @@ export class PaintController {
   }
 
   private getActiveColorHex(): string {
-    const mat = this.state.artwork.palette.find((m) => m.numberId === this.state.activeNumberId);
-    return mat?.baseHex ?? '#1E6FA8';
+    const color = this.state.artwork.palette.find((c) => c.numberId === this.state.activeNumberId);
+    return color?.hex ?? '#1E6FA8';
   }
 
   private tryPaintAtScreen(x: number, y: number, nowMs: number, isClick: boolean): boolean {
     if (this.state.timelapseActive || this.state.isCompleted) return false;
     const uv = this.camera.screenToArtworkUv(x, y);
-
-    const activeLayer = this.state.isLayeredMode ? this.state.activeLayer : null;
-    const hit = this.idMap.hitTest(
-      uv.u,
-      uv.v,
-      this.pointerNormValue,
-      activeLayer,
-      this.state.reducedMotion,
-      activeLayer === null
-        ? {
-            regionById: this.state.artwork.regionById,
-            activeNumberId: this.state.activeNumberId,
-            isPainted: (id) => this.state.isRegionPainted(id),
-          }
-        : undefined,
-    );
+    const hit = this.idMap.hitTest(uv.u, uv.v);
 
     if (hit.regionId > 0) {
       const painted = this.state.paintRegion(hit.regionId, hit.sampleU, hit.sampleV, nowMs);

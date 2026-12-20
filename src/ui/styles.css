@@ -611,14 +611,45 @@ html[data-atmosphere='night'] .resonance-btn.is-armed {
   font-weight: 600;
 }
 
+.palette-dock-wrap {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 8px;
+}
+
+.palette-scroll-btn {
+  appearance: none;
+  border: 1px solid var(--glass-border);
+  background: var(--btn-hover);
+  color: var(--ink);
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 1.15rem;
+  line-height: 1;
+  transition: background-color 150ms ease;
+}
+
+.palette-scroll-btn:hover {
+  background: var(--aegean-soft);
+}
+
 .palette-dock {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 14px;
-  max-width: calc(100vw - 24px);
+  gap: 9px;
+  padding: 6px 6px 4px;
+  max-width: min(82vw, 960px);
   overflow-x: auto;
   scrollbar-width: none;
+  scroll-behavior: smooth;
 }
 
 .palette-dock::-webkit-scrollbar {
@@ -631,14 +662,20 @@ html[data-atmosphere='night'] .resonance-btn.is-armed {
   border: none;
   background: transparent;
   padding: 0;
-  width: 54px;
-  height: 54px;
-  flex: 0 0 54px;
+  width: 52px;
+  height: 52px;
+  flex: 0 0 52px;
   border-radius: 50%;
   cursor: pointer;
   display: grid;
   place-items: center;
+  order: 1;
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+}
+
+.swatch-btn.is-complete {
+  order: 2;
+  opacity: 0.62;
 }
 
 .swatch-btn:hover {
@@ -807,6 +844,31 @@ html[data-atmosphere='night'] .resonance-btn.is-armed {
 
 .hud-toggle-fab[hidden] {
   display: none;
+}
+
+.loading-overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--bg-desk);
+  z-index: 20;
+  transition: opacity 260ms ease;
+}
+
+.loading-overlay[hidden] {
+  display: none;
+}
+
+.loading-card {
+  padding: 20px 28px;
+  border-radius: var(--radius-card);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-soft);
+  font-family: ui-serif, Georgia, Cambria, serif;
+  font-size: 1rem;
+  color: var(--ink);
 }
 
 .error-panel {

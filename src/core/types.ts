@@ -45,7 +45,6 @@ export interface CompassTarget {
   readonly regionId: number;
   readonly u: number;
   readonly v: number;
-  readonly layer: number;
   readonly startedAtMs: number;
 }
 
@@ -59,11 +58,10 @@ export interface UserPreferences {
 }
 
 export interface SavedProgress {
-  readonly version: 1;
+  readonly version: 2;
   readonly artworkId: string;
   readonly mode: GameMode;
   readonly strokes: ReadonlyArray<StrokeRecord>;
-  readonly activeLayer: number;
   readonly activeNumberId: number;
   readonly completed: boolean;
   readonly updatedAt: number;
@@ -94,73 +92,15 @@ export interface MaterialDef {
   readonly fillDurationMs: number;
 }
 
-export interface LayerDef {
-  readonly index: number;
-  readonly name: string;
-  readonly roman: string;
-  readonly parallax: number;
-  readonly ambientKey?: AmbientKey;
-}
-
-export type RegionShape =
-  | {
-      readonly kind: 'rect';
-      readonly x: number;
-      readonly y: number;
-      readonly w: number;
-      readonly h: number;
-      readonly r?: number;
-    }
-  | {
-      readonly kind: 'ellipse';
-      readonly cx: number;
-      readonly cy: number;
-      readonly rx: number;
-      readonly ry: number;
-      readonly rotation?: number;
-    }
-  | {
-      readonly kind: 'poly';
-      readonly points: ReadonlyArray<readonly [number, number]>;
-    }
-  | {
-      readonly kind: 'dome';
-      readonly cx: number;
-      readonly baseY: number;
-      readonly rx: number;
-      readonly ry: number;
-    }
-  | {
-      readonly kind: 'archFrame';
-      readonly x: number;
-      readonly y: number;
-      readonly w: number;
-      readonly h: number;
-      readonly openingX: number;
-      readonly openingY: number;
-      readonly openingW: number;
-      readonly openingH: number;
-      readonly openingArchR: number;
-    }
-  | {
-      readonly kind: 'path';
-      readonly bounds: readonly [number, number, number, number];
-      readonly commands: (ctx: CanvasRenderingContext2D) => void;
-    };
-
-export interface ArtworkRegionDef {
-  readonly id: number;
-  readonly layer: number;
+/** Color individual dentro de la paleta rica de una obra realista (24–36 tonos). */
+export interface ArtworkColorDef {
   readonly numberId: number;
+  readonly name: string;
+  readonly hex: string;
+  readonly rgb: RgbColor;
   readonly materialId: MaterialId;
-  readonly semanticGroup: string;
-  readonly shape: RegionShape;
-  readonly strokeWidth?: number;
-  readonly omitStroke?: boolean;
-  /** Desplazamiento sutil respecto al color base del material (-0.18..0.18). */
-  readonly tintShift?: number;
-  /** Opacidad del pigmento (1 por defecto; <1 para sombras y rayos translúcidos). */
-  readonly opacity?: number;
+  readonly materialIndex: number;
+  readonly fillDurationMs: number;
 }
 
 export interface NormalizedBBox {
@@ -172,56 +112,50 @@ export interface NormalizedBBox {
 
 export interface RegionRuntimeMeta {
   readonly id: number;
-  readonly layer: number;
   readonly numberId: number;
   readonly materialId: MaterialId;
   readonly materialIndex: number;
-  readonly semanticGroup: string;
   readonly areaPx: number;
   readonly areaNorm: number;
   readonly bbox: NormalizedBBox;
-  /** Punto interior garantizado (UV normalizado 0..1) para dibujar el número. */
+  /** Polo de inaccesibilidad (UV normalizado 0..1) calculado con Distance Transform. */
   readonly labelU: number;
   readonly labelV: number;
+  /** Radio del círculo inscrito máximo en píxeles de la obra nativa. */
+  readonly inscribedRadiusPx: number;
   readonly baseRgb: RgbColor;
-  readonly opacity: number;
   readonly fillDurationMs: number;
-}
-
-export interface LayerArtworkData {
-  readonly index: number;
-  readonly name: string;
-  readonly roman: string;
-  readonly parallax: number;
-  readonly ambientKey?: AmbientKey;
-  /** Buffer Uint16 exclusivo de esta capa (0 = transparente). */
-  readonly idBuffer: Uint16Array;
-  /** Textura RGBA8 (R = id low, G = id high, B = materialIndex, A = 255 si id>0, 0 si vacío). */
-  readonly idTextureData: Uint8Array;
-  /** Contornos anti-aliased exclusivos de esta capa. */
-  readonly linesCanvas: HTMLCanvasElement;
 }
 
 export interface BuiltArtwork {
   readonly id: string;
   readonly title: string;
-  readonly world: string;
+  readonly category: string;
+  readonly styleLabel: string;
   readonly width: number;
   readonly height: number;
   readonly aspectRatio: number;
-  readonly layers: ReadonlyArray<LayerArtworkData>;
-  readonly layerByIndex: ReadonlyMap<number, LayerArtworkData>;
+  /** Pintura realista original revelada progresivamente al pintar. */
+  readonly artImage: HTMLImageElement;
+  /** Buffer Uint16 con regionId por píxel (fila-mayor, origen arriba-izquierda). */
+  readonly idBuffer: Uint16Array;
+  /** Textura RGBA8 sin pérdida (R=id low, G=id high, B=materialIndex, A=255). */
+  readonly idTextureData: Uint8Array;
+  /** Contornos blancos anti-aliased en canal alfa para teñido dinámico. */
+  readonly linesImage: HTMLImageElement;
   readonly regions: ReadonlyArray<RegionRuntimeMeta>;
   readonly regionById: ReadonlyMap<number, RegionRuntimeMeta>;
-  readonly palette: ReadonlyArray<MaterialDef>;
+  readonly palette: ReadonlyArray<ArtworkColorDef>;
 }
 
 export interface ArtworkSummary {
   readonly id: string;
   readonly title: string;
-  readonly world: string;
-  readonly subtitle: string;
-  readonly build: () => BuiltArtwork;
+  readonly category: string;
+  readonly styleLabel: string;
+  readonly colorCount: number;
+  readonly regionCount: number;
+  readonly load: () => Promise<BuiltArtwork>;
 }
 
 export interface RegionPaintEntry {
@@ -250,12 +184,6 @@ export interface NumberProgress extends ProgressCounts {
   readonly numberId: number;
 }
 
-export interface LayerProgress extends ProgressCounts {
-  readonly layerIndex: number;
-  readonly name: string;
-  readonly roman: string;
-}
-
 export interface CameraState {
   x: number;
   y: number;
@@ -266,12 +194,6 @@ export type ToolMode = 'paint' | 'pan';
 
 export interface AppEvents {
   activeNumberChanged: number;
-  layerChanged: number;
-  layerCompleted: {
-    readonly layerIndex: number;
-    readonly name: string;
-    readonly roman: string;
-  };
   modeChanged: GameMode;
   atmosphereChanged: AtmosphereId;
   flujoUpdated: FlujoMetrics;
@@ -286,17 +208,13 @@ export interface AppEvents {
   toolModeChanged: ToolMode;
   regionPainted: {
     readonly regionId: number;
-    readonly layer: number;
     readonly numberId: number;
     readonly materialId: MaterialId;
     readonly areaNorm: number;
     readonly paintedCount: number;
     readonly totalCount: number;
   };
-  numberCompleted: {
-    readonly numberId: number;
-    readonly layer: number;
-  };
+  numberCompleted: number;
   ambientAwakened: AmbientKey;
   artworkCompleted: void;
   timelapseStarted: void;

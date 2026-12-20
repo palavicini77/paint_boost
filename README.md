@@ -11,9 +11,18 @@ El objetivo es combinar la accesibilidad de un clásico zen con el acabado senso
 3. **Lienzos que cobran vida:** las obras se construyen en **5 capas con profundidad (*parallax*)** y despiertan gradualmente (agua en movimiento, brisa vegetal, reflejos y faroles).
 4. **Cero fricción, alto deleite:** zoom cinematográfico suave, ayudas visuales discretas para regiones pequeñas y un **timelapse automático** de 8 segundos al completar cada obra.
 
-## Primer mundo: Arquitectura Mediterránea
+## Colección realista y temáticas futuras
 
-La primera colección gira en torno a la luz y la geometría del Mediterráneo. El cuadro piloto es **"Terraza sobre el Egeo"**: arcos encalados, cúpulas azul cobalto, macetas de terracota, buganvillas fucsia, veleros lejanos y reflejos solares sobre el mar.
+Las obras se generan a partir de **pinturas realistas en alta resolución** convertidas mediante el pipeline `tools/convert-artwork.mjs` (segmentación orgánica en CIELAB, paleta rica de **24–36 colores** y cálculo del *Polo de Inaccesibilidad* para posicionar cada número).
+
+Temáticas previstas para la expansión:
+- **Paisajes reales:** Mediterráneo, bosques, montañas, costas y valles.
+- **Paisajes ficticios:** mundos abstractos, oníricos y futuristas.
+- **Arquitectura:** edificios históricos, puentes, interiores y máquinas.
+
+Obras actuales incluidas:
+- **Terraza sobre el Egeo** *(Acuarela y gouache · 26 colores · 420 regiones)*.
+- **Callejón de Amalfi** *(Óleo impresionista · 28 colores · 440 regiones)*.
 
 ## Modos de juego
 
@@ -55,7 +64,8 @@ npm.cmd run preview    # Vista previa del build
 
 ## Estado actual
 
-- **Hito actual:** `Hito 3 — Modos Variantes y Pulido Zen-Arcade` completado.
-- **Modos jugables (Fase 1):** **Atelier** (5 capítulos), **Flujo** (Armonía, audio adaptativo y *Gota de Resonancia* `Q`), **Bruma** (neblina luminosa con aura de exploración) y **Horas del Sol** (*Mediodía*, *Atardecer Terracota*, *Noche de Faroles* con pan de oro emisivo y *Alba Pastel*, con desbloqueo al completar una obra y vista previa opcional).
-- **Calidad de vida y accesibilidad:** **brújula guía** (`G`) con enfoque suave y flechas direccionales, persistencia local versionada (`localStorage`), exportación de postal PNG respetando la atmósfera elegida, y ajustes de *Movimiento reducido* y *Alto contraste en números*.
-- **Próximo paso:** iniciar `Hito 4 — Colección Mediterránea y Lanzamiento de Fase 1` (3–5 paisajes adicionales, galería editorial, pulido móvil y despliegue estático).
+- **Hito actual:** pivote a **Obras Realistas (Opción A)** completado tras el Hito 3.
+- **Pipeline de arte real:** `npm.cmd run convert:artwork` transforma ilustraciones/pinturas reales en `art.jpg`, `id-map.png` (sin pérdida), `lines.png` y `artwork.json` con paletas ricas (26–28 colores) y fusión de micro-regiones.
+- **Legibilidad mejorada:** *Distance Transform* (Chamfer 3–4) para centrar cada número en el círculo inscrito máximo, **tramado diagonal en GPU** para resaltar al instante las celdas del color activo (incluso diminutas) y **auto-zoom adaptativo** con la brújula guía (`G`).
+- **Modos activos (Fase 1):** **Atelier** (zen clásico), **Flujo** (Armonía, audio adaptativo y *Gota de Resonancia* `Q`), **Bruma** (neblina luminosa con aura) y **Horas del Sol** (4 atmósferas), más persistencia local `v2`, timelapse (~8 s) y postal PNG.
+- **Próximo paso:** iniciar `Hito 4 — Colección y Lanzamiento de Fase 1` (más temáticas/estilos, galería editorial visual, pulido móvil y despliegue estático).

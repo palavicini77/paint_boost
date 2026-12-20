@@ -41,27 +41,48 @@ function downloadBlob(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-function bootstrap(): void {
+function createLoadingOverlay(app: HTMLElement): HTMLDivElement {
+  const overlay = document.createElement('div');
+  overlay.className = 'loading-overlay';
+  const card = document.createElement('div');
+  card.className = 'loading-card';
+  card.textContent = 'Preparando lienzo...';
+  overlay.append(card);
+  app.append(overlay);
+  return overlay;
+}
+
+async function bootstrap(): Promise<void> {
+  const app = document.getElementById('app');
   const glCanvas = document.getElementById('gl-canvas') as HTMLCanvasElement | null;
   const ambientCanvas = document.getElementById('ambient-canvas') as HTMLCanvasElement | null;
   const numbersCanvas = document.getElementById('numbers-canvas') as HTMLCanvasElement | null;
   const hudRoot = document.getElementById('hud') as HTMLElement | null;
 
-  if (!glCanvas || !ambientCanvas || !numbersCanvas || !hudRoot) {
+  if (!app || !glCanvas || !ambientCanvas || !numbersCanvas || !hudRoot) {
     throw new Error('No se encontraron los elementos base del lienzo en index.html.');
   }
+
+  const loadingOverlay = createLoadingOverlay(app);
 
   const storage = new StorageService();
   let prefs = storage.loadPreferences();
   let unlocks = storage.loadUnlocks();
 
-  // Respetar bloqueo inicial de atmósferas alternativas si aún no se desbloquean.
+  // Validar que la obra guardada exista en el catálogo actual.
+  const initialSummary = getArtworkSummary(prefs.lastArtworkId);
+  if (initialSummary.id !== prefs.lastArtworkId) {
+    prefs = { ...prefs, lastArtworkId: initialSummary.id };
+  }
+
   const canUseAtmosphere = (atm: AtmosphereId): boolean =>
     atm === 'noon' || unlocks.sunHoursUnlocked || unlocks.previewUnlocked;
 
   if (!canUseAtmosphere(prefs.lastAtmosphere)) {
     prefs = { ...prefs, lastAtmosphere: 'noon' };
   }
+
+  document.documentElement.dataset.atmosphere = prefs.lastAtmosphere;
 
   const sound = new SoundEngine();
   sound.setMuted(prefs.muted);
@@ -70,9 +91,12 @@ function bootstrap(): void {
   const overlay = new NumbersOverlay(numbersCanvas);
   const compass = new CompassGuide();
 
-  const createStateFor = (artworkId: string, mode: GameMode): { state: PaintState; idMap: RegionIdMap } => {
+  const createStateFor = async (
+    artworkId: string,
+    mode: GameMode,
+  ): Promise<{ state: PaintState; idMap: RegionIdMap }> => {
     const summary = getArtworkSummary(artworkId);
-    const artwork = summary.build();
+    const artwork = await summary.load();
     const state = new PaintState(artwork, {
       mode,
       atmosphere: prefs.lastAtmosphere,
@@ -82,7 +106,7 @@ function bootstrap(): void {
 
     const saved = storage.loadProgress(artwork.id, mode);
     if (saved && saved.strokes.length > 0) {
-      state.restoreFromStrokes(saved.strokes, saved.activeLayer, saved.activeNumberId);
+      state.restoreFromStrokes(saved.strokes, saved.activeNumberId);
       if (state.isAmbientAwake('sea')) {
         sound.setSeaAmbientActive(true);
       }
@@ -92,7 +116,7 @@ function bootstrap(): void {
     return { state, idMap };
   };
 
-  let initial = createStateFor(prefs.lastArtworkId, prefs.lastMode);
+  const initial = await createStateFor(prefs.lastArtworkId, prefs.lastMode);
   let state = initial.state;
   let idMap = initial.idMap;
   const camera = new Camera2D(state.artwork.aspectRatio);
@@ -107,11 +131,10 @@ function bootstrap(): void {
 
   const saveCurrentProgress = (immediate = false): void => {
     const snapshot = {
-      version: 1 as const,
+      version: 2 as const,
       artworkId: state.artwork.id,
       mode: state.gameMode,
       strokes: state.strokes,
-      activeLayer: state.activeLayer,
       activeNumberId: state.activeNumberId,
       completed: state.isCompleted,
       updatedAt: Date.now(),
@@ -135,14 +158,8 @@ function bootstrap(): void {
       targetState.events.on('activeNumberChanged', () => {
         saveCurrentProgress(false);
       }),
-      targetState.events.on('layerChanged', () => {
-        saveCurrentProgress(false);
-      }),
       targetState.events.on('numberCompleted', () => {
         sound.playNumberComplete();
-      }),
-      targetState.events.on('layerCompleted', ({ layerIndex }) => {
-        sound.playLayerComplete(layerIndex);
       }),
       targetState.events.on('ambientAwakened', (key) => {
         if (key === 'sea') sound.setSeaAmbientActive(true);
@@ -151,7 +168,6 @@ function bootstrap(): void {
         sound.playArtworkComplete();
         saveCurrentProgress(true);
 
-        // Desbloquear Horas del Sol y registrar récords suaves de Flujo.
         const completedSet = new Set(unlocks.completedArtworkIds);
         completedSet.add(targetState.artwork.id);
         const flujoBest = { ...unlocks.flujoBest };
@@ -247,38 +263,58 @@ function bootstrap(): void {
     },
   );
 
-  const switchSession = (artworkId: string, mode: GameMode): void => {
+  let switchToken = 0;
+  const switchSession = async (artworkId: string, mode: GameMode): Promise<void> => {
+    const token = ++switchToken;
+    loadingOverlay.hidden = false;
     saveCurrentProgress(true);
     storage.cancelPendingSave();
-    timelapse.stop();
-    compass.clear();
-    flujo.dispose();
-    atelier.dispose();
-    state.dispose();
-    overlay.clearTrail();
-    sound.setSeaAmbientActive(false);
 
-    updatePreferences({ lastArtworkId: artworkId, lastMode: mode });
+    try {
+      const next = await createStateFor(artworkId, mode);
+      if (token !== switchToken) {
+        next.state.dispose();
+        return;
+      }
 
-    const next = createStateFor(artworkId, mode);
-    state = next.state;
-    idMap = next.idMap;
-    renderer.loadArtwork(state.artwork);
-    camera.reframe(true);
-    atelier = new AtelierMode(state);
-    flujo = new FlujoMode(state, sound);
-    timelapse = new TimelapseController(state, camera);
-    controller.setContext(state, idMap, flujo);
-    wireState(state);
-    hud.attachState(state);
-    hud.updateUnlocks(unlocks);
+      timelapse.stop();
+      compass.clear();
+      flujo.dispose();
+      atelier.dispose();
+      state.dispose();
+      overlay.clearTrail();
+      sound.setSeaAmbientActive(false);
+
+      updatePreferences({ lastArtworkId: artworkId, lastMode: mode });
+
+      state = next.state;
+      idMap = next.idMap;
+      renderer.loadArtwork(state.artwork);
+      camera.setArtworkAspect(state.artwork.aspectRatio);
+      atelier = new AtelierMode(state);
+      flujo = new FlujoMode(state, sound);
+      timelapse = new TimelapseController(state, camera);
+      controller.setContext(state, idMap, flujo);
+      wireState(state);
+      hud.attachState(state);
+      hud.updateUnlocks(unlocks);
+    } catch (err) {
+      console.error(err);
+      hud.showToast('No se pudo cargar la obra seleccionada');
+    } finally {
+      if (token === switchToken) {
+        loadingOverlay.hidden = true;
+      }
+    }
   };
 
   hud = new HudController(hudRoot, glCanvas, ARTWORK_CATALOG, state, camera, unlocks, {
-    onSelectArtwork: (artworkId) => switchSession(artworkId, state.gameMode),
+    onSelectArtwork: (artworkId) => {
+      void switchSession(artworkId, state.gameMode);
+    },
     onSelectMode: (mode) => {
       if (mode === state.gameMode) return;
-      switchSession(state.artwork.id, mode);
+      void switchSession(state.artwork.id, mode);
     },
     onSelectAtmosphere: (atmosphere) => {
       if (!canUseAtmosphere(atmosphere)) return;
@@ -326,6 +362,7 @@ function bootstrap(): void {
 
   window.addEventListener('resize', handleResize);
   handleResize();
+  loadingOverlay.hidden = true;
 
   let simTimeSec = 0;
 
@@ -341,25 +378,9 @@ function bootstrap(): void {
     camera.update(rawDtSec, state.reducedMotion);
 
     const ripple = flujo.getRippleState(nowMs);
-    renderer.render(
-      state,
-      camera,
-      controller.pointerUv,
-      controller.pointerNorm,
-      simTimeSec,
-      nowMs,
-      ripple,
-    );
+    renderer.render(state, camera, controller.pointerUv, simTimeSec, nowMs, ripple);
     ambient.render(state, camera, controller.pointerNorm, simTimeSec);
-    overlay.render(
-      state,
-      camera,
-      idMap,
-      compass,
-      controller.pointerUv,
-      controller.pointerNorm,
-      nowMs,
-    );
+    overlay.render(state, camera, compass, controller.pointerUv, nowMs);
 
     window.requestAnimationFrame(frame);
   };
@@ -377,13 +398,11 @@ function bootstrap(): void {
   });
 }
 
-try {
-  bootstrap();
-} catch (error) {
+void bootstrap().catch((error: unknown) => {
   const message =
     error instanceof Error
       ? error.message
       : 'Ocurrió un error inesperado al inicializar WebGL2.';
   showFatalError(message);
   console.error(error);
-}
+});

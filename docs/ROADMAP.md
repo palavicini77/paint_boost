@@ -62,10 +62,24 @@ Este documento rastrea el progreso real del proyecto por hitos. Cada vez que se 
 
 ---
 
-## Hito 4 — Colección Mediterránea y Lanzamiento de Fase 1
+## Hito 3.5 — Pivote a Obras Realistas y Legibilidad (Opción A)
+**Estado:** Completado
+
+- [x] Construir pipeline `tools/convert-artwork.mjs` (suavizado bilateral preservando bordes + K-Means++ en CIELAB + fusión de micro-regiones + Chamfer 3–4 Distance Transform).
+- [x] Reemplazar escenas geométricas por obras pictóricas realistas (*"Terraza sobre el Egeo"* en acuarela/gouache con 26 colores y *"Callejón de Amalfi"* en óleo impresionista con 28 colores).
+- [x] Adaptar motor WebGL2 para revelar la pincelada y sombreado reales (`uArtTex`) con `STATE_TEX_WIDTH = 2048`.
+- [x] Añadir **tramado diagonal editorial en GPU** para identificar regiones pequeñas del color activo y **auto-zoom proporcional** en la brújula guía (`G`).
+- [x] Rediseñar paleta inferior deslizable con flechas, rueda horizontal y reordenamiento automático de colores completados.
+- [x] Actualizar persistencia a `paint_boost:v2:progress:*` para evitar mezclas con IDs geométricos antiguos.
+
+**Criterio de salida:** dos obras realistas en distintos estilos pictóricos cargan rápido, se ven como cuadros de galería al revelarse y permiten localizar/pintar incluso zonas pequeñas con comodidad.
+
+---
+
+## Hito 4 — Colección Multi-temática y Lanzamiento de Fase 1
 **Estado:** Pendiente
 
-- [ ] Crear y validar 3–5 paisajes mediterráneos adicionales (ej. molinos al viento, callejón con arcos, cala con barcas, patio de limoneros).
+- [ ] Definir catálogo por categorías (*Paisajes reales*, *Paisajes ficticios* y *Arquitectura*) e incorporar 3–5 nuevas obras en distintos estilos pictóricos.
 - [ ] Diseñar pantalla de galería editorial y selector de modos/atmósferas.
 - [ ] Afinar onboarding instantáneo sin tutoriales invasivos.
 - [ ] Optimizar experiencia táctil/móvil (gesto pellizco, ergonomía de paleta y presupuestos de textura).

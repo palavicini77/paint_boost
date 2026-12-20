@@ -1,14 +1,12 @@
 import type { PaintState } from '../core/state';
 import type { CompassTarget } from '../core/types';
 import type { Camera2D } from './camera';
-import { computeLayerParallax } from './parallax';
 
-const PULSE_DURATION_MS = 3200;
+const PULSE_DURATION_MS = 3400;
 
 /**
- * Brújula / pulso guía suave para localizar regiones pequeñas o finales
- * sin frustración: enfoca suavemente la cámara, dibuja un anillo pulsante
- * y muestra una flecha direccional cuando quedan ≤ 3 regiones fuera de vista.
+ * Brújula / pulso guía suave con auto-zoom adaptativo basado en el radio
+ * inscrito real (`inscribedRadiusPx`), dejando cómoda cualquier región pequeña.
  */
 export class CompassGuide {
   private activeTarget: CompassTarget | null = null;
@@ -22,19 +20,19 @@ export class CompassGuide {
     const region = state.findGuideRegion();
     if (!region) return null;
 
-    if (state.isLayeredMode && state.activeLayer !== region.layer) {
-      state.setActiveLayer(region.layer);
-    }
-
     const target: CompassTarget = {
       regionId: region.id,
       u: region.labelU,
       v: region.labelV,
-      layer: region.layer,
       startedAtMs: nowMs,
     };
     this.activeTarget = target;
-    camera.focusOnArtworkUv(region.labelU, region.labelV, 1.55);
+
+    // Calcular zoom para que el radio inscrito ocupe al menos ~26 px en pantalla.
+    const neededZoomPx = (26 * state.artwork.height) / Math.max(3, region.inscribedRadiusPx);
+    const minRelZoom = Math.min(5.0, Math.max(1.7, neededZoomPx / Math.max(1, camera.baseFitZoom)));
+    camera.focusOnArtworkUv(region.labelU, region.labelV, minRelZoom);
+
     state.events.emit('compassTriggered', target);
     return target;
   }
@@ -45,7 +43,6 @@ export class CompassGuide {
     cssHeight: number,
     state: PaintState,
     camera: Camera2D,
-    pointerNorm: readonly [number, number],
     nowMs: number,
   ): void {
     if (state.timelapseActive || state.isCompleted) return;
@@ -58,19 +55,13 @@ export class CompassGuide {
       if (elapsed >= PULSE_DURATION_MS || state.isRegionPainted(this.activeTarget.regionId)) {
         this.activeTarget = null;
       } else {
-        const layerDef = state.artwork.layerByIndex.get(this.activeTarget.layer);
-        const [px, py] = computeLayerParallax(
-          pointerNorm[0],
-          pointerNorm[1],
-          layerDef?.parallax ?? 0,
-          state.reducedMotion,
-        );
-        const pt = camera.artworkUvToScreen(this.activeTarget.u + px, this.activeTarget.v + py);
-        const fadeOut = 1 - Math.max(0, (elapsed - PULSE_DURATION_MS * 0.65) / (PULSE_DURATION_MS * 0.35));
+        const pt = camera.artworkUvToScreen(this.activeTarget.u, this.activeTarget.v);
+        const fadeOut =
+          1 - Math.max(0, (elapsed - PULSE_DURATION_MS * 0.65) / (PULSE_DURATION_MS * 0.35));
 
         ctx.save();
         if (state.reducedMotion) {
-          ctx.globalAlpha = 0.85 * fadeOut;
+          ctx.globalAlpha = 0.88 * fadeOut;
           ctx.strokeStyle = accent;
           ctx.lineWidth = 3;
           ctx.beginPath();
@@ -78,11 +69,11 @@ export class CompassGuide {
           ctx.stroke();
         } else {
           for (let i = 0; i < 2; i++) {
-            const phase = ((elapsed / 1000) * 1.05 + i * 0.5) % 1;
-            const radius = 14 + phase * 42;
-            ctx.globalAlpha = (1 - phase) * 0.85 * fadeOut;
+            const phase = ((elapsed / 1000) * 1.1 + i * 0.5) % 1;
+            const radius = 12 + phase * 44;
+            ctx.globalAlpha = (1 - phase) * 0.88 * fadeOut;
             ctx.strokeStyle = accent;
-            ctx.lineWidth = 2.6 - phase * 1.2;
+            ctx.lineWidth = 2.8 - phase * 1.2;
             ctx.beginPath();
             ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
             ctx.stroke();
@@ -92,21 +83,14 @@ export class CompassGuide {
       }
     }
 
-    // 2. Indicador direccional discreto si quedan ≤ 3 regiones del número activo fuera de pantalla.
+    // 2. Flechas direccionales cuando quedan ≤ 4 regiones del color activo fuera de vista.
     const remaining = state.findUnpaintedRegionsForActiveNumber();
-    if (remaining.length > 0 && remaining.length <= 3) {
+    if (remaining.length > 0 && remaining.length <= 4) {
       const margin = 48;
       for (const reg of remaining) {
-        const layerDef = state.artwork.layerByIndex.get(reg.layer);
-        const [px, py] = computeLayerParallax(
-          pointerNorm[0],
-          pointerNorm[1],
-          layerDef?.parallax ?? 0,
-          state.reducedMotion,
-        );
-        const pt = camera.artworkUvToScreen(reg.labelU + px, reg.labelV + py);
+        const pt = camera.artworkUvToScreen(reg.labelU, reg.labelV);
         const inView =
-          pt.x >= margin && pt.x <= cssWidth - margin && pt.y >= margin && pt.y <= cssHeight - margin;
+          pt.x >= margin && pt.x <= cssWidth - margin && pt.y >= 88 && pt.y <= cssHeight - 108;
         if (inView) continue;
 
         const cx = cssWidth * 0.5;
@@ -118,9 +102,9 @@ export class CompassGuide {
         ctx.save();
         ctx.translate(edgeX, edgeY);
         ctx.rotate(angle);
-        ctx.fillStyle = isNight ? 'rgba(247, 210, 122, 0.92)' : 'rgba(201, 138, 31, 0.9)';
+        ctx.fillStyle = isNight ? 'rgba(247, 210, 122, 0.94)' : 'rgba(201, 138, 31, 0.94)';
         ctx.beginPath();
-        ctx.moveTo(10, 0);
+        ctx.moveTo(11, 0);
         ctx.lineTo(-7, -7);
         ctx.lineTo(-4, 0);
         ctx.lineTo(-7, 7);

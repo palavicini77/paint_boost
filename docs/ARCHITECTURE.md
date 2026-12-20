@@ -121,6 +121,8 @@ Se utilizará `localStorage` (o `IndexedDB` si el catálogo crece) con claves ve
 ## 7. Presupuestos de rendimiento
 
 - **Objetivo de frame rate:** 60 FPS estables en escritorio y ≥ 30–60 FPS en móvil moderno.
-- **Resolución de `ID-Map` por obra:** 2048 px de ancho máximo para escritorio (con variante opcional de 1024–1536 px para móvil si fuera necesario).
+- **Resolución de `ID-Map` por obra:** 1200–1600 px de ancho para carga rápida y nitidez en zoom (`< 900 KB` totales por obra entre `art.jpg`, `id-map.png`, `lines.png` y `artwork.json`).
+- **Textura de estado:** `STATE_TEX_WIDTH = 2048`, `STATE_TEX_HEIGHT = 3` (`RGBA32F`, `gl.NEAREST`), soportando hasta 2047 regiones orgánicas por obra.
+- **Pipeline de conversión (`tools/convert-artwork.mjs`):** suavizado bilateral preservando bordes, K-Means++ determinista en CIELAB, fusión de micro-regiones/astillas y *Distance Transform* (Chamfer 3–4) para calcular `labelU`, `labelV` e `inscribedRadiusPx`.
 - **Peso objetivo de carga inicial:** < 1.5 MB antes de entrar al cuadro piloto.
 - **Cero dependencias de servidor:** 100% ejecutable y desplegable como sitio estático (GitHub Pages, Netlify o Cloudflare Pages).

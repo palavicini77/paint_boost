@@ -1,21 +1,24 @@
 import type { ArtworkSummary } from '../core/types';
-import { buildTerrazaSobreElEgeo } from './terrazaSobreElEgeo';
-import { buildTestMediterraneanScene } from './testMediterraneanScene';
+import { loadArtworkFromPublic } from './loader';
 
 export const ARTWORK_CATALOG: ReadonlyArray<ArtworkSummary> = [
   {
     id: 'terraza-sobre-el-egeo',
     title: 'Terraza sobre el Egeo',
-    world: 'Arquitectura Mediterránea',
-    subtitle: 'Obra piloto · 5 capítulos',
-    build: buildTerrazaSobreElEgeo,
+    category: 'Paisajes reales · Mediterráneo',
+    styleLabel: 'Acuarela y gouache',
+    colorCount: 26,
+    regionCount: 420,
+    load: () => loadArtworkFromPublic('terraza-sobre-el-egeo'),
   },
   {
-    id: 'patio-del-sol',
-    title: 'Patio del Sol',
-    world: 'Arquitectura Mediterránea',
-    subtitle: 'Estudio breve · 57 regiones',
-    build: buildTestMediterraneanScene,
+    id: 'callejon-de-amalfi',
+    title: 'Callejón de Amalfi',
+    category: 'Paisajes reales · Mediterráneo',
+    styleLabel: 'Óleo impresionista',
+    colorCount: 28,
+    regionCount: 440,
+    load: () => loadArtworkFromPublic('callejon-de-amalfi'),
   },
 ];
 

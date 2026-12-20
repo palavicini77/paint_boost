@@ -10,7 +10,7 @@ import type { PaintState } from '../core/state';
 import type { Camera2D } from '../engine/camera';
 import { ATMOSPHERES } from '../materials/atmospheres';
 
-const RING_RADIUS = 23;
+const RING_RADIUS = 22;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 function isDarkHex(hex: string): boolean {
@@ -43,15 +43,13 @@ export interface HudCallbacks {
 }
 
 const MODE_LABELS: ReadonlyArray<{ readonly id: GameMode; readonly label: string; readonly title: string }> = [
-  { id: 'atelier', label: 'Atelier', title: 'Modo zen por 5 capítulos' },
+  { id: 'atelier', label: 'Atelier', title: 'Zen clásico sin reloj' },
   { id: 'flujo', label: 'Flujo', title: 'Zen-arcade con Armonía y Gota de Resonancia' },
   { id: 'bruma', label: 'Bruma', title: 'Descubre el paisaje bajo la neblina marina' },
 ];
 
 /**
- * Interfaz editorial completa de Fase 1: selector de obras, selector de modos
- * (Atelier / Flujo / Bruma), capítulos, barra de Armonía, selector de Horas del Sol,
- * brújula guía, ajustes de accesibilidad, timelapse y exportación PNG.
+ * Interfaz editorial adaptada a obras realistas con paletas ricas (24–36 tonos).
  */
 export class HudController {
   private readonly root: HTMLElement;
@@ -62,12 +60,12 @@ export class HudController {
   private readonly catalog: ReadonlyArray<ArtworkSummary>;
   private unlocks: UnlockData;
 
+  private readonly kickerEl: HTMLSpanElement;
   private readonly artworkSelect: HTMLSelectElement;
   private readonly modeButtons = new Map<GameMode, HTMLButtonElement>();
-  private readonly chaptersStrip: HTMLDivElement;
   private readonly percentEl: HTMLSpanElement;
   private readonly countEl: HTMLSpanElement;
-  private readonly chapterLabelEl: HTMLSpanElement;
+  private readonly styleLabelEl: HTMLSpanElement;
   private readonly activeMatNameEl: HTMLElement;
   private readonly activeMatCountEl: HTMLSpanElement;
   private readonly hintEl: HTMLSpanElement;
@@ -101,7 +99,6 @@ export class HudController {
   private readonly reducedMotionCheckbox: HTMLInputElement;
   private readonly highContrastCheckbox: HTMLInputElement;
 
-  private readonly chapterPills = new Map<number, HTMLButtonElement>();
   private readonly swatches = new Map<number, SwatchRefs>();
   private unsubscribers: Array<() => void> = [];
   private toastTimer: number | null = null;
@@ -134,9 +131,9 @@ export class HudController {
 
     const titleGroup = document.createElement('div');
     titleGroup.className = 'brand-title-group';
-    const kicker = document.createElement('span');
-    kicker.className = 'brand-kicker';
-    kicker.textContent = 'Paint Boost';
+    this.kickerEl = document.createElement('span');
+    this.kickerEl.className = 'brand-kicker';
+    this.kickerEl.textContent = state.artwork.category;
 
     this.artworkSelect = document.createElement('select');
     this.artworkSelect.className = 'artwork-select';
@@ -151,7 +148,7 @@ export class HudController {
     this.artworkSelect.addEventListener('change', () => {
       this.callbacks.onSelectArtwork(this.artworkSelect.value);
     });
-    titleGroup.append(kicker, this.artworkSelect);
+    titleGroup.append(this.kickerEl, this.artworkSelect);
 
     // Selector de modo (Atelier / Flujo / Bruma).
     const modeSwitch = document.createElement('div');
@@ -172,11 +169,6 @@ export class HudController {
       this.modeButtons.set(m.id, pill);
     }
 
-    this.chaptersStrip = document.createElement('div');
-    this.chaptersStrip.className = 'chapters-strip';
-    this.chaptersStrip.setAttribute('role', 'tablist');
-    this.chaptersStrip.setAttribute('aria-label', 'Capítulos del cuadro');
-
     const progressPill = document.createElement('div');
     progressPill.className = 'progress-pill';
     this.percentEl = document.createElement('span');
@@ -185,7 +177,7 @@ export class HudController {
     this.countEl.className = 'progress-count';
     progressPill.append(this.percentEl, this.countEl);
 
-    brandBar.append(titleGroup, modeSwitch, this.chaptersStrip, progressPill);
+    brandBar.append(titleGroup, modeSwitch, progressPill);
 
     // Barra de controles derecha.
     const controlsBar = document.createElement('div');
@@ -197,7 +189,7 @@ export class HudController {
     this.panModeBtn = this.makeBtn('Mover', 'Desplazar lienzo (o Espacio)', () => {
       this.state.setToolMode('pan');
     });
-    this.guideBtn = this.makeBtn('Guía', 'Localizar región pendiente (G)', () => {
+    this.guideBtn = this.makeBtn('Guía', 'Localizar y acercar región pendiente (G)', () => {
       this.callbacks.onTriggerCompass();
     });
     const zoomOutBtn = this.makeBtn('−', 'Alejar zoom', () => {
@@ -338,7 +330,7 @@ export class HudController {
 
     const keysHint = document.createElement('div');
     keysHint.className = 'unlock-note';
-    keysHint.textContent = 'Atajos: 1–8 color · G guía · Q resonancia · M audio · R encuadrar · H interfaz';
+    keysHint.textContent = 'Atajos: 1–9 color · G guía · Q resonancia · M audio · R encuadrar · H interfaz';
 
     this.settingsPopover.append(setHeader, rmRow, hcRow, keysHint);
 
@@ -359,7 +351,7 @@ export class HudController {
     const timelapseBtn = this.makeBtn('Timelapse', 'Reproducir el proceso completo', () => {
       this.callbacks.onReplayTimelapse();
     });
-    const hoursBtn = this.makeBtn('Horas del Sol', 'Cambiar la luz y atmósfera de la obra', () => {
+    const hoursBtn = this.makeBtn('Horas del Sol', 'Cambiar la luz y atmósfera', () => {
       this.togglePopover(this.atmPopover, this.settingsPopover);
     });
     this.exportBtn = this.makeBtn('Guardar postal', 'Descargar imagen PNG sin interfaz', () => {
@@ -369,7 +361,7 @@ export class HudController {
     const admireBtn = this.makeBtn('Admirar', 'Ocultar interfaz (H)', () => {
       this.state.toggleHudVisible();
     });
-    const replayBtn = this.makeBtn('Reiniciar', 'Pintar esta obra de nuevo', () => {
+    const replayBtn = this.makeBtn('Reiniciar', 'Pintar de nuevo', () => {
       this.callbacks.onResetArtwork();
     });
     this.completionBanner.append(
@@ -382,7 +374,7 @@ export class HudController {
       replayBtn,
     );
 
-    // Barra minimalista de Timelapse.
+    // Barra de Timelapse.
     this.timelapseBar = document.createElement('div');
     this.timelapseBar.className = 'timelapse-bar';
     this.timelapseBar.hidden = true;
@@ -409,7 +401,7 @@ export class HudController {
       this.state.toggleHudVisible();
     });
 
-    // Barra inferior: tira Flujo + meta + paleta.
+    // Barra inferior: Flujo + meta + paleta deslizable de 24–36 colores.
     const bottomBar = document.createElement('div');
     bottomBar.className = 'hud-bottom hud-chrome';
 
@@ -452,8 +444,8 @@ export class HudController {
 
     const metaPill = document.createElement('div');
     metaPill.className = 'palette-meta';
-    this.chapterLabelEl = document.createElement('span');
-    this.chapterLabelEl.className = 'chapter-label';
+    this.styleLabelEl = document.createElement('span');
+    this.styleLabelEl.className = 'chapter-label';
     this.activeMatNameEl = document.createElement('strong');
     this.activeMatCountEl = document.createElement('span');
     const sep1 = document.createElement('span');
@@ -463,15 +455,49 @@ export class HudController {
     sep2.setAttribute('aria-hidden', 'true');
     sep2.textContent = '·';
     this.hintEl = document.createElement('span');
-    this.hintEl.textContent = 'Arrastra para pintar';
-    metaPill.append(this.chapterLabelEl, sep1, this.activeMatNameEl, this.activeMatCountEl, sep2, this.hintEl);
+    this.hintEl.textContent = 'Usa Guía (G) para zonas pequeñas';
+    metaPill.append(this.styleLabelEl, sep1, this.activeMatNameEl, this.activeMatCountEl, sep2, this.hintEl);
+
+    const dockWrap = document.createElement('div');
+    dockWrap.className = 'hud-card palette-dock-wrap';
+
+    const scrollLeftBtn = document.createElement('button');
+    scrollLeftBtn.type = 'button';
+    scrollLeftBtn.className = 'palette-scroll-btn';
+    scrollLeftBtn.setAttribute('aria-label', 'Desplazar paleta a la izquierda');
+    scrollLeftBtn.textContent = '‹';
+    scrollLeftBtn.addEventListener('click', () => {
+      this.dock.scrollBy({ left: -240, behavior: 'smooth' });
+    });
+
+    const scrollRightBtn = document.createElement('button');
+    scrollRightBtn.type = 'button';
+    scrollRightBtn.className = 'palette-scroll-btn';
+    scrollRightBtn.setAttribute('aria-label', 'Desplazar paleta a la derecha');
+    scrollRightBtn.textContent = '›';
+    scrollRightBtn.addEventListener('click', () => {
+      this.dock.scrollBy({ left: 240, behavior: 'smooth' });
+    });
 
     this.dock = document.createElement('div');
-    this.dock.className = 'hud-card palette-dock';
+    this.dock.className = 'palette-dock';
     this.dock.setAttribute('role', 'radiogroup');
-    this.dock.setAttribute('aria-label', 'Paleta de materiales por número');
+    this.dock.setAttribute('aria-label', 'Paleta de colores por número');
+    // Permitir scroll horizontal natural con rueda vertical sobre la paleta.
+    this.dock.addEventListener(
+      'wheel',
+      (event) => {
+        if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+          event.preventDefault();
+          this.dock.scrollLeft += event.deltaY * 1.1;
+        }
+      },
+      { passive: false },
+    );
 
-    bottomBar.append(this.flujoStrip, metaPill, this.dock);
+    dockWrap.append(scrollLeftBtn, this.dock, scrollRightBtn);
+    bottomBar.append(this.flujoStrip, metaPill, dockWrap);
+
     this.root.append(
       topBar,
       this.atmPopover,
@@ -500,12 +526,12 @@ export class HudController {
     this.timelapseBar.hidden = true;
     this.root.classList.remove('is-timelapse', 'is-hidden');
     this.showHudFab.hidden = true;
+    this.kickerEl.textContent = state.artwork.category;
     this.artworkSelect.value = state.artwork.id;
     this.completionText.textContent = `Obra completada · ${state.artwork.title}`;
     this.reducedMotionCheckbox.checked = state.reducedMotion;
     this.highContrastCheckbox.checked = state.highContrastNumbers;
 
-    this.rebuildChapters();
     this.rebuildPalette();
     this.bindStateEvents();
     this.syncAll();
@@ -530,52 +556,32 @@ export class HudController {
     }
   }
 
-  private rebuildChapters(): void {
-    this.chaptersStrip.innerHTML = '';
-    this.chapterPills.clear();
-
-    for (const layer of this.state.artwork.layers) {
-      const pill = document.createElement('button');
-      pill.type = 'button';
-      pill.className = 'chapter-pill';
-      pill.setAttribute('role', 'tab');
-      pill.textContent = layer.roman;
-      pill.title = `Capítulo ${layer.roman}: ${layer.name}`;
-      pill.addEventListener('click', () => {
-        this.state.setActiveLayer(layer.index);
-        this.state.setToolMode('paint');
-      });
-      this.chaptersStrip.append(pill);
-      this.chapterPills.set(layer.index, pill);
-    }
-  }
-
   private rebuildPalette(): void {
     this.dock.innerHTML = '';
     this.swatches.clear();
 
-    for (const mat of this.state.artwork.palette) {
+    for (const color of this.state.artwork.palette) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'swatch-btn';
       btn.setAttribute('role', 'radio');
-      btn.setAttribute('aria-label', `Número ${mat.numberId}: ${mat.name}`);
-      btn.title = `${mat.numberId} · ${mat.name}`;
+      btn.setAttribute('aria-label', `Número ${color.numberId}: ${color.name}`);
+      btn.title = `${color.numberId} · ${color.name}`;
 
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
-      svg.setAttribute('viewBox', '0 0 54 54');
+      svg.setAttribute('viewBox', '0 0 52 52');
       svg.classList.add('swatch-ring');
 
       const ringBg = document.createElementNS(svgNS, 'circle');
-      ringBg.setAttribute('cx', '27');
-      ringBg.setAttribute('cy', '27');
+      ringBg.setAttribute('cx', '26');
+      ringBg.setAttribute('cy', '26');
       ringBg.setAttribute('r', String(RING_RADIUS));
       ringBg.classList.add('swatch-ring-bg');
 
       const ringFg = document.createElementNS(svgNS, 'circle');
-      ringFg.setAttribute('cx', '27');
-      ringFg.setAttribute('cy', '27');
+      ringFg.setAttribute('cx', '26');
+      ringFg.setAttribute('cy', '26');
       ringFg.setAttribute('r', String(RING_RADIUS));
       ringFg.setAttribute('stroke-dasharray', String(RING_CIRCUMFERENCE));
       ringFg.setAttribute('stroke-dashoffset', String(RING_CIRCUMFERENCE));
@@ -585,18 +591,25 @@ export class HudController {
 
       const core = document.createElement('span');
       core.className = 'swatch-core';
-      core.style.backgroundColor = mat.baseHex;
-      core.style.color = isDarkHex(mat.baseHex) ? '#FFFDF8' : '#24313F';
-      core.textContent = String(mat.numberId);
+      core.style.backgroundColor = color.hex;
+      core.style.color = isDarkHex(color.hex) ? '#FFFDF8' : '#24313F';
+      core.textContent = String(color.numberId);
 
       btn.append(svg, core);
       btn.addEventListener('click', () => {
-        this.state.setActiveNumber(mat.numberId);
+        this.state.setActiveNumber(color.numberId);
         this.state.setToolMode('paint');
       });
 
       this.dock.append(btn);
-      this.swatches.set(mat.numberId, { button: btn, ringFg, core });
+      this.swatches.set(color.numberId, { button: btn, ringFg, core });
+    }
+  }
+
+  private scrollToActiveSwatch(): void {
+    const refs = this.swatches.get(this.state.activeNumberId);
+    if (refs) {
+      refs.button.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     }
   }
 
@@ -650,8 +663,10 @@ export class HudController {
 
   private bindStateEvents(): void {
     this.unsubscribers.push(
-      this.state.events.on('activeNumberChanged', () => this.syncProgress()),
-      this.state.events.on('layerChanged', () => this.syncProgress()),
+      this.state.events.on('activeNumberChanged', () => {
+        this.syncProgress();
+        this.scrollToActiveSwatch();
+      }),
       this.state.events.on('modeChanged', () => this.syncModeUI()),
       this.state.events.on('atmosphereChanged', () => this.syncAtmosphereUI()),
       this.state.events.on('toolModeChanged', () => this.syncToolMode()),
@@ -663,17 +678,12 @@ export class HudController {
       this.state.events.on('resonanceTriggered', ({ count }) => {
         this.showToast(`Gota de Resonancia · ${count} zonas florecieron`);
       }),
-      this.state.events.on('layerCompleted', ({ roman, name }) => {
-        if (this.state.isLayeredMode && !this.state.isCompleted) {
-          this.showToast(`Capítulo ${roman} completado · ${name}`);
-        }
-      }),
       this.state.events.on('ambientAwakened', (key) => {
         const labels: Record<string, string> = {
-          sea: 'El mar Egeo cobra vida',
+          sea: 'La luz del paisaje cobra vida',
           village: 'Las aves cruzan el horizonte',
-          foliage: 'La brisa mece las buganvillas',
-          lanterns: 'Los faroles iluminan la terraza',
+          foliage: 'La brisa trae pétalos suaves',
+          lanterns: 'La escena brilla en su esplendor',
         };
         const msg = labels[key];
         if (msg && !this.state.isCompleted) {
@@ -733,7 +743,6 @@ export class HudController {
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
     }
 
-    this.chaptersStrip.hidden = mode !== 'atelier';
     this.flujoStrip.hidden = mode !== 'flujo';
     this.glCanvas.classList.remove('is-resonance-armed');
 
@@ -742,7 +751,7 @@ export class HudController {
     } else if (mode === 'flujo') {
       this.hintEl.textContent = 'Encadena trazos para cargar la Gota';
     } else {
-      this.hintEl.textContent = 'Arrastra para pintar';
+      this.hintEl.textContent = 'Usa Guía (G) para zonas pequeñas';
     }
 
     this.syncProgress();
@@ -809,56 +818,28 @@ export class HudController {
 
     this.percentEl.textContent = `${pct}%`;
     this.countEl.textContent = `${painted} / ${total}`;
-
-    const isLayered = this.state.isLayeredMode;
-    const activeLayer = this.state.activeLayer;
-
-    if (isLayered) {
-      const lp = this.state.getLayerProgress(activeLayer);
-      this.chapterLabelEl.textContent = `Cap. ${lp.roman} · ${lp.name}`;
-    } else if (this.state.gameMode === 'flujo') {
-      this.chapterLabelEl.textContent = 'Modo Flujo · 5 capas activas';
-    } else {
-      this.chapterLabelEl.textContent = 'Modo Bruma · Exploración 2D';
-    }
-
-    for (const layer of this.state.artwork.layers) {
-      const pill = this.chapterPills.get(layer.index);
-      if (!pill) continue;
-      const lp = this.state.getLayerProgress(layer.index);
-      const isActive = layer.index === activeLayer;
-      const isComplete = lp.total > 0 && lp.painted >= lp.total;
-      pill.classList.toggle('is-active', isActive);
-      pill.classList.toggle('is-complete', isComplete);
-      pill.setAttribute('aria-selected', isActive ? 'true' : 'false');
-    }
+    this.styleLabelEl.textContent = `${this.state.artwork.styleLabel} · ${this.state.artwork.palette.length} colores`;
 
     const activeId = this.state.activeNumberId;
 
-    for (const mat of this.state.artwork.palette) {
-      const refs = this.swatches.get(mat.numberId);
+    for (const color of this.state.artwork.palette) {
+      const refs = this.swatches.get(color.numberId);
       if (!refs) continue;
-      const progress = isLayered
-        ? this.state.getNumberProgress(mat.numberId, activeLayer)
-        : this.state.getNumberProgress(mat.numberId);
-      const isActive = mat.numberId === activeId;
-      const isUnused = progress.total === 0;
+      const progress = this.state.getNumberProgress(color.numberId);
+      const isActive = color.numberId === activeId;
       const isComplete = progress.total > 0 && progress.painted >= progress.total;
 
       refs.button.classList.toggle('is-active', isActive);
-      refs.button.classList.toggle('is-unused', isUnused);
       refs.button.classList.toggle('is-complete', isComplete);
       refs.button.setAttribute('aria-checked', isActive ? 'true' : 'false');
 
-      const dashOffset = RING_CIRCUMFERENCE * (1 - (isUnused ? 0 : progress.ratio));
+      const dashOffset = RING_CIRCUMFERENCE * (1 - progress.ratio);
       refs.ringFg.setAttribute('stroke-dashoffset', String(dashOffset));
-      refs.core.textContent = isComplete ? '✓' : String(mat.numberId);
+      refs.core.textContent = isComplete ? '✓' : String(color.numberId);
 
       if (isActive) {
-        this.activeMatNameEl.textContent = `${mat.numberId} · ${mat.name}`;
-        this.activeMatCountEl.textContent = isUnused
-          ? '(no en este capítulo)'
-          : `${progress.painted}/${progress.total}`;
+        this.activeMatNameEl.textContent = `${color.numberId} · ${color.name}`;
+        this.activeMatCountEl.textContent = `${progress.painted}/${progress.total}`;
       }
     }
   }

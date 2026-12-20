@@ -9,19 +9,28 @@ function clamp(value: number, min: number, max: number): number {
  * `zoom` representa la altura en píxeles CSS que ocupa la obra en pantalla.
  */
 export class Camera2D {
-  readonly artworkAspect: number;
+  private artworkAspectValue: number;
 
   private viewportW = 1280;
   private viewportH = 720;
   private fitZoom = 600;
   private minZoom = 240;
-  private maxZoom = 3600;
+  private maxZoom = 4200;
 
   private current: CameraState = { x: 0.5, y: 0.5, zoom: 600 };
   private target: CameraState = { x: 0.5, y: 0.5, zoom: 600 };
 
   constructor(artworkAspect: number) {
-    this.artworkAspect = artworkAspect;
+    this.artworkAspectValue = artworkAspect;
+  }
+
+  get artworkAspect(): number {
+    return this.artworkAspectValue;
+  }
+
+  setArtworkAspect(aspect: number): void {
+    this.artworkAspectValue = aspect;
+    this.setViewport(this.viewportW, this.viewportH, true);
   }
 
   get state(): Readonly<CameraState> {
@@ -30,6 +39,10 @@ export class Camera2D {
 
   get relativeZoom(): number {
     return this.fitZoom > 0 ? this.current.zoom / this.fitZoom : 1;
+  }
+
+  get baseFitZoom(): number {
+    return this.fitZoom;
   }
 
   setViewport(width: number, height: number, snapIfFirst = false): void {
@@ -43,7 +56,7 @@ export class Camera2D {
     const heightForW = usableW / this.artworkAspect;
     this.fitZoom = Math.max(180, Math.min(usableH, heightForW));
     this.minZoom = this.fitZoom * 0.65;
-    this.maxZoom = this.fitZoom * 4.5;
+    this.maxZoom = this.fitZoom * 6.0;
 
     if (snapIfFirst || prevFit <= 0) {
       this.reframe(true);

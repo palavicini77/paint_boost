@@ -8,9 +8,9 @@ import type {
   UserPreferences,
 } from './types';
 
-const PREFIX = 'paint_boost:v1:';
-const PREFS_KEY = `${PREFIX}prefs`;
-const UNLOCKS_KEY = `${PREFIX}unlocks`;
+const PREFS_KEY = 'paint_boost:v1:prefs';
+const UNLOCKS_KEY = 'paint_boost:v1:unlocks';
+const PROGRESS_PREFIX = 'paint_boost:v2:progress:';
 
 const VALID_MODES: ReadonlySet<string> = new Set(['atelier', 'flujo', 'bruma']);
 const VALID_ATMOSPHERES: ReadonlySet<string> = new Set(['noon', 'sunset', 'night', 'dawn']);
@@ -46,7 +46,7 @@ function safeSet(storage: Storage | null, key: string, value: string): void {
   try {
     storage.setItem(key, value);
   } catch {
-    // Cuota llena o modo privado estricto: degradación silenciosa.
+    // Cuota llena o modo privado estricto.
   }
 }
 
@@ -85,8 +85,7 @@ function isValidStroke(value: unknown): value is StrokeRecord {
 }
 
 /**
- * Persistencia local versionada (`paint_boost:v1:*`) resistente a JSON corrupto
- * o navegadores con localStorage deshabilitado.
+ * Persistencia local versionada (`paint_boost:v2:progress:*` para obras realistas).
  */
 export class StorageService {
   private readonly storage: Storage | null;
@@ -97,7 +96,7 @@ export class StorageService {
   }
 
   private progressKey(artworkId: string, mode: GameMode): string {
-    return `${PREFIX}progress:${artworkId}:${mode}`;
+    return `${PROGRESS_PREFIX}${artworkId}:${mode}`;
   }
 
   loadPreferences(): UserPreferences {
@@ -182,20 +181,16 @@ export class StorageService {
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw) as Partial<SavedProgress>;
-      if (parsed.version !== 1 || !Array.isArray(parsed.strokes)) return null;
+      if (parsed.version !== 2 || !Array.isArray(parsed.strokes)) return null;
       const strokes = parsed.strokes.filter(isValidStroke);
       return {
-        version: 1,
+        version: 2,
         artworkId: typeof parsed.artworkId === 'string' ? parsed.artworkId : artworkId,
         mode:
           typeof parsed.mode === 'string' && VALID_MODES.has(parsed.mode)
             ? (parsed.mode as GameMode)
             : mode,
         strokes,
-        activeLayer:
-          typeof parsed.activeLayer === 'number' && parsed.activeLayer >= 1
-            ? Math.round(parsed.activeLayer)
-            : 1,
         activeNumberId:
           typeof parsed.activeNumberId === 'number' && parsed.activeNumberId >= 1
             ? Math.round(parsed.activeNumberId)

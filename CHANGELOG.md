@@ -6,6 +6,15 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+### Changed
+- **Pivote a Obras Realistas (Opción A) y mejora de legibilidad:**
+  - Reemplazadas las escenas geométricas procedurales por pinturas realistas reveladas en GPU (`uArtTex`), con paletas ricas de **26–28 colores** desacopladas de las familias de material/audio.
+  - Nuevo pipeline CLI `tools/convert-artwork.mjs` (`npm.cmd run convert:artwork`) con suavizado bilateral preservando bordes, K-Means++ determinista en espacio CIELAB, fusión automática de micro-regiones y **Distance Transform (Chamfer 3–4)** para calcular el verdadero *Polo de Inaccesibilidad* (`inscribedRadiusPx`) de cada celda.
+  - Incorporadas dos obras mediterráneas realistas en estilos distintos: **"Terraza sobre el Egeo"** (*Acuarela y gouache*, 26 colores, 420 regiones) y **"Callejón de Amalfi"** (*Óleo impresionista*, 28 colores, 440 regiones).
+  - Solución integral para zonas pequeñas: **tramado diagonal editorial en GPU** para todas las celdas pendientes del número activo, escalado de números según `inscribedRadiusPx`, punto guía para micro-celdas lejanas y **auto-zoom adaptativo** en la brújula (`G`).
+  - Paleta inferior rediseñada para 24–36 tonos (scroll horizontal con flechas/rueda, centrado suave y desplazamiento automático de colores completados al final).
+  - Textura de estado GPU ampliada a `2048×3` y clave de progreso actualizada a `paint_boost:v2:progress:*`.
+
 ### Added
 - **Hito 3 — Modos Variantes y Pulido Zen-Arcade:**
   - **Modo *Flujo*** (`src/modes/flujoMode.ts`): las 5 capas activas simultáneamente con *hit-test* inteligente que atraviesa capas translúcidas, medidor de *Armonía*, música adaptativa por capas en `SoundEngine` (pad suave, arpegios y armónicos de marimba), **Gota de Resonancia** (`Q`) con onda expansiva en GPU y cámara lenta, más métricas suaves de Fluidez y Precisión.
