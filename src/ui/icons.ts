@@ -26,6 +26,8 @@ export const ICONS = {
   lock: `${SVG_OPEN}<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>${SVG_CLOSE}`,
   star: `${SVG_OPEN}<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>${SVG_CLOSE}`,
   nextColor: `${SVG_OPEN}<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>${SVG_CLOSE}`,
+  home: `${SVG_OPEN}<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>${SVG_CLOSE}`,
+  arrowRight: `${SVG_OPEN}<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>${SVG_CLOSE}`,
 } as const;
 
 export type IconName = keyof typeof ICONS;

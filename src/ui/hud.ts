@@ -36,7 +36,7 @@ interface SwatchRefs {
 }
 
 export interface HudCallbacks {
-  onOpenGallery: () => void;
+  onOpenHome: () => void;
   onOpenAchievements: () => void;
   onSelectArtwork: (artworkId: string) => void;
   onSelectDifficulty: (difficulty: DifficultyLevel) => void;
@@ -158,13 +158,13 @@ export class HudController {
     const galleryBtn = document.createElement('button');
     galleryBtn.type = 'button';
     galleryBtn.className = 'brand-gallery-btn';
-    galleryBtn.title = 'Abrir Galería del Atelier';
-    galleryBtn.setAttribute('aria-label', 'Abrir galería de obras');
-    galleryBtn.innerHTML = `${ICONS.gallery}<span>Galería</span>`;
+    galleryBtn.title = 'Volver al menú principal';
+    galleryBtn.setAttribute('aria-label', 'Volver al menú principal');
+    galleryBtn.innerHTML = `${ICONS.home}<span>Menú</span>`;
     galleryBtn.addEventListener('click', () => {
       this.atmPopover.hidden = true;
       this.settingsPopover.hidden = true;
-      this.callbacks.onOpenGallery();
+      this.callbacks.onOpenHome();
     });
 
     const achievementsBtn = document.createElement('button');
@@ -559,8 +559,8 @@ export class HudController {
     this.completionStats = document.createElement('span');
     this.completionStats.className = 'completion-stats';
 
-    const galleryBannerBtn = this.makeBtn('Galería', 'Explorar otras obras', () => {
-      this.callbacks.onOpenGallery();
+    const galleryBannerBtn = this.makeBtn('Menú', 'Volver al menú principal', () => {
+      this.callbacks.onOpenHome();
     });
     const achBannerBtn = this.makeBtn('Logros', 'Ver estrellas y sellos', () => {
       this.callbacks.onOpenAchievements();

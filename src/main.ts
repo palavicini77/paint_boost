@@ -25,7 +25,7 @@ import {
   isTechniqueUnlocked,
 } from './materials/techniques';
 import { AtelierMode } from './modes/atelierMode';
-import { GalleryOverlay } from './ui/gallery';
+import { HomeScreen, type HomeTab } from './ui/homeScreen';
 import { HudController } from './ui/hud';
 import { OnboardingRibbon } from './ui/onboarding';
 
@@ -56,6 +56,7 @@ function downloadBlob(blob: Blob, filename: string): void {
 function createLoadingOverlay(app: HTMLElement): HTMLDivElement {
   const overlay = document.createElement('div');
   overlay.className = 'loading-overlay';
+  overlay.hidden = true;
   const card = document.createElement('div');
   card.className = 'loading-card';
   card.textContent = 'Preparando lienzo...';
@@ -76,7 +77,6 @@ async function bootstrap(): Promise<void> {
   }
 
   const loadingOverlay = createLoadingOverlay(app);
-
   const storage = new StorageService();
   let prefs = storage.loadPreferences();
   let unlocks = storage.loadUnlocks();
@@ -85,18 +85,15 @@ async function bootstrap(): Promise<void> {
   if (initialSummary.id !== prefs.lastArtworkId) {
     prefs = { ...prefs, lastArtworkId: initialSummary.id };
   }
-
   if (!isTechniqueUnlocked(prefs.lastArtworkId, prefs.lastTechnique, unlocks)) {
     prefs = { ...prefs, lastTechnique: 'watercolor' };
   }
 
   const canUseAtmosphere = (atm: AtmosphereId): boolean =>
     atm === 'noon' || unlocks.sunHoursUnlocked || unlocks.previewUnlocked;
-
   if (!canUseAtmosphere(prefs.lastAtmosphere)) {
     prefs = { ...prefs, lastAtmosphere: 'noon' };
   }
-
   document.documentElement.dataset.atmosphere = prefs.lastAtmosphere;
 
   const sound = new SoundEngine();
@@ -106,54 +103,27 @@ async function bootstrap(): Promise<void> {
   const overlay = new NumbersOverlay(numbersCanvas);
   const compass = new CompassGuide();
 
-  const createStateFor = async (
-    artworkId: string,
-    difficulty: DifficultyLevel,
-    technique: PaintingTechnique,
-  ): Promise<{ state: PaintState; idMap: RegionIdMap }> => {
-    const summary = getArtworkSummary(artworkId);
-    const artwork = await summary.load(difficulty);
-    const safeTech = isTechniqueUnlocked(artwork.id, technique, unlocks)
-      ? technique
-      : 'watercolor';
-
-    const state = new PaintState(artwork, {
-      technique: safeTech,
-      atmosphere: prefs.lastAtmosphere,
-      reducedMotionOverride: prefs.reducedMotionOverride,
-      highContrastNumbers: prefs.highContrastNumbers,
-    });
-
-    const saved = storage.loadProgress(artwork.id, difficulty, safeTech);
-    if (saved && saved.strokes.length > 0) {
-      state.restoreFromStrokes(saved.strokes, saved.activeNumberId);
-      if (state.isAmbientAwake('sea')) {
-        sound.setSeaAmbientActive(true);
-      }
-    }
-
-    const idMap = new RegionIdMap(artwork);
-    return { state, idMap };
-  };
-
-  const initial = await createStateFor(
-    prefs.lastArtworkId,
-    prefs.lastDifficulty,
-    prefs.lastTechnique,
-  );
-  let state = initial.state;
-  let idMap = initial.idMap;
-  const camera = new Camera2D(state.artwork.aspectRatio);
-  camera.setMaxRelativeZoom(getDifficulty(state.artwork.difficulty).maxRelativeZoom);
-  const renderer = new WebGL2PaintRenderer(glCanvas, state.artwork);
-  let atelier = new AtelierMode(state);
-  let timelapse = new TimelapseController(state, camera);
+  // Estado perezoso: se inicializa WebGL2 y la obra solo cuando el usuario pulsa "Pintar" / "Continuar".
+  let state: PaintState | null = null;
+  let idMap: RegionIdMap | null = null;
+  let camera: Camera2D | null = null;
+  let renderer: WebGL2PaintRenderer | null = null;
+  let atelier: AtelierMode | null = null;
+  let timelapse: TimelapseController | null = null;
+  let controller: PaintController | null = null;
+  let hud: HudController | null = null;
+  let onboarding: OnboardingRibbon | null = null;
+  let homeScreen: HomeScreen;
   let stateUnsubs: Array<() => void> = [];
 
   const startMs = performance.now();
   let lastMs = startMs;
+  let simTimeSec = 0;
+  let isFirstResize = true;
+  let switchToken = 0;
 
   const saveCurrentProgress = (immediate = false): void => {
+    if (!state) return;
     const snapshot = {
       version: 3 as const,
       artworkId: state.artwork.id,
@@ -171,16 +141,110 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  let hud: HudController;
-  let gallery: GalleryOverlay;
-  let onboarding: OnboardingRibbon;
+  const handleResize = (): void => {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    if (camera) {
+      camera.setViewport(width, height, isFirstResize);
+      isFirstResize = false;
+    }
+    if (renderer) renderer.resize(width, height);
+    ambient.resize(width, height);
+    overlay.resize(width, height);
+  };
+
+  const updatePreferences = (partial: Partial<UserPreferences>): void => {
+    prefs = { ...prefs, ...partial };
+    storage.savePreferences(prefs);
+    if (state) {
+      if (partial.reducedMotionOverride !== undefined) {
+        state.setReducedMotionOverride(partial.reducedMotionOverride);
+      }
+      if (partial.highContrastNumbers !== undefined) {
+        state.setHighContrastNumbers(partial.highContrastNumbers);
+      }
+    }
+    if (partial.muted !== undefined) {
+      sound.setMuted(partial.muted);
+    }
+    homeScreen.syncState(unlocks, prefs, state);
+  };
+
+  const toggleMute = (): boolean => {
+    sound.unlock();
+    const muted = sound.toggleMute();
+    updatePreferences({ muted });
+    hud?.syncMuteButton(muted);
+    return muted;
+  };
+
+  const selectAtmosphere = (atmosphere: AtmosphereId): void => {
+    if (!canUseAtmosphere(atmosphere)) return;
+    updatePreferences({ lastAtmosphere: atmosphere });
+    document.documentElement.dataset.atmosphere = atmosphere;
+    state?.setAtmosphere(atmosphere);
+    homeScreen.syncState(unlocks, prefs, state);
+  };
+
+  const unlockPreviewAtmospheres = (): void => {
+    unlocks = { ...unlocks, previewUnlocked: true };
+    storage.saveUnlocks(unlocks);
+    hud?.updateUnlocks(unlocks);
+    homeScreen.syncState(unlocks, prefs, state);
+    hud?.showToast('Vista previa de Horas del Sol activada');
+  };
+
+  const triggerCompass = (): void => {
+    if (!state || !camera) return;
+    sound.unlock();
+    const found = compass.trigger(state, camera, performance.now());
+    if (found) {
+      sound.playCompassPing();
+    } else {
+      hud?.showToast('No quedan regiones pendientes');
+    }
+  };
+
+  const nextVisibleColor = (): void => {
+    if (!state || !camera) return;
+    sound.unlock();
+    const rect = state.focusRect ?? camera.getVisibleArtworkRect();
+    const next = state.findNextVisibleUnpaintedNumber(rect, state.activeNumberId);
+    if (next !== null) {
+      state.setActiveNumber(next);
+      state.setToolMode('paint');
+    } else {
+      hud?.showToast('No quedan colores pendientes');
+    }
+  };
+
+  const reframeAll = (): void => {
+    if (!state || !camera) return;
+    state.setFocusRect(null);
+    state.setFilterPaletteToView(false);
+    camera.reframe();
+  };
+
+  const handleEyedropperPick = (numberId: number): void => {
+    if (!state) return;
+    const color = state.artwork.palette.find((c) => c.numberId === numberId);
+    sound.playCompassPing();
+    if (color) {
+      hud?.showToast(`Cuentagotas · ${color.numberId} ${color.name}`);
+    }
+  };
+
+  const openMenu = (tab: HomeTab): void => {
+    saveCurrentProgress(true);
+    homeScreen.open({ activeState: state, unlocks, prefs, tab });
+  };
 
   const wireState = (targetState: PaintState): void => {
     for (const unsub of stateUnsubs) unsub();
     stateUnsubs = [
       targetState.events.on('regionPainted', ({ materialId, areaNorm }) => {
         sound.playTechniquePaint(targetState.technique, materialId, areaNorm);
-        onboarding.sync(targetState, prefs.onboardingDismissed);
+        onboarding?.sync(targetState, prefs.onboardingDismissed);
         saveCurrentProgress(false);
       }),
       targetState.events.on('activeNumberChanged', () => {
@@ -222,30 +286,30 @@ async function bootstrap(): Promise<void> {
           previewUnlocked: unlocks.previewUnlocked,
         };
         storage.saveUnlocks(unlocks);
-        hud.updateUnlocks(unlocks);
-        gallery.syncUnlocks(unlocks, state.atmosphere);
+        hud?.updateUnlocks(unlocks);
+        homeScreen.syncState(unlocks, prefs, state);
 
         const unlockedBonusNow = !hadBonusBefore && hasUnlockedBonusTechniques(artId, unlocks);
         if (unlockedBonusNow) {
-          hud.showToast(
+          hud?.showToast(
             `¡Desbloqueaste Pastel Negro y Puntillismo en "${targetState.artwork.title}"!`,
           );
         } else if (firstSunUnlock) {
-          hud.showToast('¡Desbloqueaste Horas del Sol y tu primera estrella!');
+          hud?.showToast('¡Desbloqueaste Horas del Sol y tu primera estrella!');
         } else {
-          hud.showToast(
+          hud?.showToast(
             `★ Nv. ${targetState.artwork.difficulty} y ${getTechnique(targetState.technique).shortName} registrados en Logros`,
           );
         }
 
         window.setTimeout(() => {
           if (state === targetState && targetState.isCompleted && !targetState.wasRestoredCompleted) {
-            timelapse.start(performance.now());
+            timelapse?.start(performance.now());
           }
         }, 700);
       }),
       targetState.events.on('stateReset', () => {
-        timelapse.stop();
+        timelapse?.stop();
         compass.clear();
         overlay.clearTrail();
         sound.setSeaAmbientActive(false);
@@ -254,100 +318,66 @@ async function bootstrap(): Promise<void> {
           targetState.artwork.difficulty,
           targetState.technique,
         );
-        onboarding.sync(targetState, prefs.onboardingDismissed);
+        onboarding?.sync(targetState, prefs.onboardingDismissed);
       }),
     ];
   };
 
-  const updatePreferences = (partial: Partial<UserPreferences>): void => {
-    prefs = { ...prefs, ...partial };
-    storage.savePreferences(prefs);
-    if (partial.reducedMotionOverride !== undefined) {
-      state.setReducedMotionOverride(partial.reducedMotionOverride);
+  const createStateFor = async (
+    artworkId: string,
+    difficulty: DifficultyLevel,
+    technique: PaintingTechnique,
+  ): Promise<{ state: PaintState; idMap: RegionIdMap }> => {
+    const summary = getArtworkSummary(artworkId);
+    const artwork = await summary.load(difficulty);
+    const safeTech = isTechniqueUnlocked(artwork.id, technique, unlocks)
+      ? technique
+      : 'watercolor';
+
+    const nextState = new PaintState(artwork, {
+      technique: safeTech,
+      atmosphere: prefs.lastAtmosphere,
+      reducedMotionOverride: prefs.reducedMotionOverride,
+      highContrastNumbers: prefs.highContrastNumbers,
+    });
+
+    const saved = storage.loadProgress(artwork.id, difficulty, safeTech);
+    if (saved && saved.strokes.length > 0) {
+      nextState.restoreFromStrokes(saved.strokes, saved.activeNumberId);
+      if (nextState.isAmbientAwake('sea')) {
+        sound.setSeaAmbientActive(true);
+      }
     }
-    if (partial.highContrastNumbers !== undefined) {
-      state.setHighContrastNumbers(partial.highContrastNumbers);
-    }
-    if (partial.muted !== undefined) {
-      sound.setMuted(partial.muted);
-    }
+
+    const nextIdMap = new RegionIdMap(artwork);
+    return { state: nextState, idMap: nextIdMap };
   };
 
-  const toggleMute = (): boolean => {
-    sound.unlock();
-    const muted = sound.toggleMute();
-    updatePreferences({ muted });
-    hud.syncMuteButton(muted);
-    return muted;
-  };
-
-  const triggerCompass = (): void => {
-    sound.unlock();
-    const found = compass.trigger(state, camera, performance.now());
-    if (found) {
-      sound.playCompassPing();
-    } else {
-      hud.showToast('No quedan regiones pendientes');
-    }
-  };
-
-  const nextVisibleColor = (): void => {
-    sound.unlock();
-    const rect = state.focusRect ?? camera.getVisibleArtworkRect();
-    const next = state.findNextVisibleUnpaintedNumber(rect, state.activeNumberId);
-    if (next !== null) {
-      state.setActiveNumber(next);
-      state.setToolMode('paint');
-    } else {
-      hud.showToast('No quedan colores pendientes');
-    }
-  };
-
-  const reframeAll = (): void => {
-    state.setFocusRect(null);
-    state.setFilterPaletteToView(false);
-    camera.reframe();
-  };
-
-  const handleEyedropperPick = (numberId: number): void => {
-    const color = state.artwork.palette.find((c) => c.numberId === numberId);
-    sound.playCompassPing();
-    if (color) {
-      hud.showToast(`Cuentagotas · ${color.numberId} ${color.name}`);
-    }
-  };
-
-  const controller = new PaintController(
-    glCanvas,
-    state,
-    camera,
-    idMap,
-    overlay,
-    sound,
-    {
-      onToggleMute: toggleMute,
-      onTriggerCompass: triggerCompass,
-      onNextVisibleColor: nextVisibleColor,
-      onReframe: reframeAll,
-      onEyedropperPick: handleEyedropperPick,
-      isOverlayOpen: () => gallery?.isOpen ?? false,
-    },
-  );
-
-  let switchToken = 0;
-  const switchSession = async (
+  const enterCanvasSession = async (
     artworkId: string,
     difficulty: DifficultyLevel,
     technique: PaintingTechnique,
   ): Promise<void> => {
+    const safeTech = isTechniqueUnlocked(artworkId, technique, unlocks)
+      ? technique
+      : 'watercolor';
+
+    // Si ya es el lienzo cargado en memoria, simplemente volver al instante.
+    if (
+      state &&
+      state.artwork.id === artworkId &&
+      state.artwork.difficulty === difficulty &&
+      state.technique === safeTech
+    ) {
+      homeScreen.close();
+      handleResize();
+      return;
+    }
+
     const token = ++switchToken;
     loadingOverlay.hidden = false;
     saveCurrentProgress(true);
     storage.cancelPendingSave();
-
-    const safeTech = isTechniqueUnlocked(artworkId, technique, unlocks)
-      ? technique
-      : 'watercolor';
 
     try {
       const next = await createStateFor(artworkId, difficulty, safeTech);
@@ -356,12 +386,14 @@ async function bootstrap(): Promise<void> {
         return;
       }
 
-      timelapse.stop();
-      compass.clear();
-      atelier.dispose();
-      state.dispose();
-      overlay.clearTrail();
-      sound.setSeaAmbientActive(false);
+      if (state) {
+        timelapse?.stop();
+        compass.clear();
+        atelier?.dispose();
+        state.dispose();
+        overlay.clearTrail();
+        sound.setSeaAmbientActive(false);
+      }
 
       updatePreferences({
         lastArtworkId: artworkId,
@@ -371,20 +403,96 @@ async function bootstrap(): Promise<void> {
 
       state = next.state;
       idMap = next.idMap;
-      renderer.loadArtwork(state.artwork);
-      camera.setMaxRelativeZoom(getDifficulty(state.artwork.difficulty).maxRelativeZoom);
-      camera.setArtworkAspect(state.artwork.aspectRatio);
-      atelier = new AtelierMode(state);
-      timelapse = new TimelapseController(state, camera);
-      controller.setContext(state, idMap);
+
+      if (!camera || !renderer || !hud || !controller || !onboarding) {
+        camera = new Camera2D(state.artwork.aspectRatio);
+        camera.setMaxRelativeZoom(getDifficulty(state.artwork.difficulty).maxRelativeZoom);
+        renderer = new WebGL2PaintRenderer(glCanvas, state.artwork);
+        atelier = new AtelierMode(state);
+        timelapse = new TimelapseController(state, camera);
+
+        controller = new PaintController(
+          glCanvas,
+          state,
+          camera,
+          idMap,
+          overlay,
+          sound,
+          {
+            onToggleMute: toggleMute,
+            onTriggerCompass: triggerCompass,
+            onNextVisibleColor: nextVisibleColor,
+            onReframe: reframeAll,
+            onEyedropperPick: handleEyedropperPick,
+            isOverlayOpen: () => homeScreen.isOpen,
+          },
+        );
+
+        onboarding = new OnboardingRibbon(hudRoot, () => {
+          updatePreferences({ onboardingDismissed: true });
+        });
+
+        hud = new HudController(hudRoot, glCanvas, ARTWORK_CATALOG, state, camera, unlocks, {
+          onOpenHome: () => openMenu('collection'),
+          onOpenAchievements: () => openMenu('achievements'),
+          onSelectArtwork: (id) => {
+            if (!state) return;
+            void enterCanvasSession(id, state.artwork.difficulty, state.technique);
+          },
+          onSelectDifficulty: (diff) => {
+            if (!state || diff === state.artwork.difficulty) return;
+            void enterCanvasSession(state.artwork.id, diff, state.technique);
+          },
+          onSelectTechnique: (tech) => {
+            if (!state || tech === state.technique) return;
+            if (!isTechniqueUnlocked(state.artwork.id, tech, unlocks)) {
+              hud?.showToast('Completa las 4 técnicas base en esta obra para desbloquearla');
+              return;
+            }
+            void enterCanvasSession(state.artwork.id, state.artwork.difficulty, tech);
+          },
+          onSelectAtmosphere: selectAtmosphere,
+          onUnlockPreviewAtmospheres: unlockPreviewAtmospheres,
+          onToggleMute: toggleMute,
+          onTriggerCompass: triggerCompass,
+          onNextVisibleColor: nextVisibleColor,
+          onReframe: reframeAll,
+          onReplayTimelapse: () => timelapse?.start(performance.now()),
+          onSkipTimelapse: () => timelapse?.stop(),
+          onExportPostcard: async () => {
+            if (!state || !renderer) throw new Error('Lienzo no inicializado');
+            const nowMs = performance.now();
+            const blob = await renderer.exportPostcardBlob(state, (nowMs - startMs) / 1000, nowMs);
+            downloadBlob(
+              blob,
+              `${state.artwork.id}-nv${state.artwork.difficulty}-${state.technique}-${state.atmosphere}-postal.png`,
+            );
+          },
+          onResetArtwork: () => state?.reset(),
+          onUpdatePreferences: updatePreferences,
+        });
+        hud.syncMuteButton(sound.muted);
+      } else {
+        renderer.loadArtwork(state.artwork);
+        camera.setMaxRelativeZoom(getDifficulty(state.artwork.difficulty).maxRelativeZoom);
+        camera.setArtworkAspect(state.artwork.aspectRatio);
+        atelier = new AtelierMode(state);
+        timelapse = new TimelapseController(state, camera);
+        controller.setContext(state, idMap);
+        hud.attachState(state);
+        hud.updateUnlocks(unlocks);
+      }
+
       wireState(state);
-      hud.attachState(state);
-      hud.updateUnlocks(unlocks);
-      gallery.syncUnlocks(unlocks, state.atmosphere);
+      homeScreen.close();
+      homeScreen.syncState(unlocks, prefs, state);
       onboarding.sync(state, prefs.onboardingDismissed);
+      handleResize();
     } catch (err) {
       console.error(err);
-      hud.showToast('No se pudo cargar la obra seleccionada');
+      showFatalError(
+        err instanceof Error ? err.message : 'No se pudo cargar la obra seleccionada.',
+      );
     } finally {
       if (token === switchToken) {
         loadingOverlay.hidden = true;
@@ -392,126 +500,48 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const selectAtmosphere = (atmosphere: AtmosphereId): void => {
-    if (!canUseAtmosphere(atmosphere)) return;
-    updatePreferences({ lastAtmosphere: atmosphere });
-    state.setAtmosphere(atmosphere);
-    gallery.syncUnlocks(unlocks, atmosphere);
-  };
-
-  const unlockPreviewAtmospheres = (): void => {
-    unlocks = { ...unlocks, previewUnlocked: true };
-    storage.saveUnlocks(unlocks);
-    hud.updateUnlocks(unlocks);
-    gallery.syncUnlocks(unlocks, state.atmosphere);
-    hud.showToast('Vista previa de Horas del Sol activada');
-  };
-
-  onboarding = new OnboardingRibbon(hudRoot, () => {
-    updatePreferences({ onboardingDismissed: true });
-  });
-
-  gallery = new GalleryOverlay(hudRoot, ARTWORK_CATALOG, storage, {
-    onSelectSession: (artworkId, difficulty, technique) => {
-      if (
-        artworkId === state.artwork.id &&
-        difficulty === state.artwork.difficulty &&
-        technique === state.technique
-      ) {
-        return;
-      }
-      void switchSession(artworkId, difficulty, technique);
+  // Montar la pantalla inicial inmediatamente (0 descargas pesadas al abrir).
+  homeScreen = new HomeScreen(app, ARTWORK_CATALOG, storage, {
+    onStartSession: (artworkId, difficulty, technique) => {
+      sound.unlock();
+      void enterCanvasSession(artworkId, difficulty, technique);
     },
-    onSelectAtmosphere: selectAtmosphere,
-    onUnlockPreviewAtmospheres: unlockPreviewAtmospheres,
-  });
-
-  window.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && gallery.isOpen) {
-      gallery.close();
-    }
-  });
-
-  hud = new HudController(hudRoot, glCanvas, ARTWORK_CATALOG, state, camera, unlocks, {
-    onOpenGallery: () => {
-      gallery.open(state, unlocks, 'gallery');
-    },
-    onOpenAchievements: () => {
-      gallery.open(state, unlocks, 'achievements');
-    },
-    onSelectArtwork: (artworkId) => {
-      void switchSession(artworkId, state.artwork.difficulty, state.technique);
-    },
-    onSelectDifficulty: (difficulty) => {
-      if (difficulty === state.artwork.difficulty) return;
-      void switchSession(state.artwork.id, difficulty, state.technique);
-    },
-    onSelectTechnique: (technique) => {
-      if (technique === state.technique) return;
-      if (!isTechniqueUnlocked(state.artwork.id, technique, unlocks)) {
-        hud.showToast('Completa las 4 técnicas base en esta obra para desbloquearla');
-        return;
-      }
-      void switchSession(state.artwork.id, state.artwork.difficulty, technique);
+    onResumeActiveCanvas: () => {
+      if (!state) return;
+      sound.unlock();
+      homeScreen.close();
+      handleResize();
     },
     onSelectAtmosphere: selectAtmosphere,
     onUnlockPreviewAtmospheres: unlockPreviewAtmospheres,
     onToggleMute: toggleMute,
-    onTriggerCompass: triggerCompass,
-    onNextVisibleColor: nextVisibleColor,
-    onReframe: reframeAll,
-    onReplayTimelapse: () => {
-      timelapse.start(performance.now());
-    },
-    onSkipTimelapse: () => {
-      timelapse.stop();
-    },
-    onExportPostcard: async () => {
-      const nowMs = performance.now();
-      const blob = await renderer.exportPostcardBlob(state, (nowMs - startMs) / 1000, nowMs);
-      downloadBlob(
-        blob,
-        `${state.artwork.id}-nv${state.artwork.difficulty}-${state.technique}-${state.atmosphere}-postal.png`,
-      );
-    },
-    onResetArtwork: () => {
-      state.reset();
-    },
     onUpdatePreferences: updatePreferences,
   });
-  hud.syncMuteButton(sound.muted);
-  onboarding.sync(state, prefs.onboardingDismissed);
-  wireState(state);
 
-  let isFirstResize = true;
-  const handleResize = (): void => {
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    camera.setViewport(width, height, isFirstResize);
-    renderer.resize(width, height);
-    ambient.resize(width, height);
-    overlay.resize(width, height);
-    isFirstResize = false;
-  };
+  homeScreen.open({ activeState: null, unlocks, prefs, tab: 'home' });
+
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && homeScreen.isOpen) {
+      homeScreen.handleEscape();
+    }
+  });
 
   window.addEventListener('resize', handleResize);
-  handleResize();
-  loadingOverlay.hidden = true;
-
-  let simTimeSec = 0;
 
   const frame = (nowMs: number): void => {
     const rawDtSec = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
     lastMs = nowMs;
-    simTimeSec += rawDtSec;
 
-    timelapse.update(nowMs);
-    camera.update(rawDtSec, state.reducedMotion);
+    if (!homeScreen.isOpen && state && camera && renderer) {
+      simTimeSec += rawDtSec;
+      timelapse?.update(nowMs);
+      camera.update(rawDtSec, state.reducedMotion);
 
-    renderer.render(state, camera, controller.pointerUv, simTimeSec, nowMs);
-    ambient.render(state, camera, controller.pointerNorm, simTimeSec);
-    overlay.render(state, camera, compass, nowMs);
-    hud.updateViewportIndicator(camera.getVisibleArtworkRect());
+      renderer.render(state, camera, controller?.pointerUv ?? [0.5, 0.5], simTimeSec, nowMs);
+      ambient.render(state, camera, controller?.pointerNorm ?? [0.5, 0.5], simTimeSec);
+      overlay.render(state, camera, compass, nowMs);
+      hud?.updateViewportIndicator(camera.getVisibleArtworkRect());
+    }
 
     window.requestAnimationFrame(frame);
   };
@@ -520,11 +550,11 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('beforeunload', () => {
     saveCurrentProgress(true);
-    timelapse.stop();
-    atelier.dispose();
-    state.dispose();
+    timelapse?.stop();
+    atelier?.dispose();
+    state?.dispose();
     sound.dispose();
-    renderer.dispose();
+    renderer?.dispose();
   });
 }
 
@@ -532,7 +562,7 @@ void bootstrap().catch((error: unknown) => {
   const message =
     error instanceof Error
       ? error.message
-      : 'Ocurrió un error inesperado al inicializar WebGL2.';
+      : 'Ocurrió un error inesperado al inicializar Paint Boost.';
   showFatalError(message);
   console.error(error);
 });

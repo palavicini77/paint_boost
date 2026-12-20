@@ -310,4 +310,65 @@ export class StorageService {
     this.cancelPendingSave();
     safeRemove(this.storage, this.progressKey(artworkId, difficulty, technique));
   }
+
+  /**
+   * Lista todas las sesiones guardadas (`paint_boost:v3:progress:*`) ordenadas
+   * de la más reciente a la más antigua.
+   */
+  findAllProgress(): SavedProgress[] {
+    if (!this.storage) return [];
+    const results: SavedProgress[] = [];
+    try {
+      for (let i = 0; i < this.storage.length; i++) {
+        const key = this.storage.key(i);
+        if (!key || !key.startsWith(PROGRESS_PREFIX)) continue;
+        const raw = safeGet(this.storage, key);
+        if (!raw) continue;
+        try {
+          const parsed = JSON.parse(raw) as Partial<SavedProgress>;
+          if (parsed.version !== 3 || !Array.isArray(parsed.strokes)) continue;
+          if (typeof parsed.artworkId !== 'string') continue;
+          if (typeof parsed.difficulty !== 'number' || !VALID_DIFFICULTIES.has(parsed.difficulty)) {
+            continue;
+          }
+          if (typeof parsed.technique !== 'string' || !VALID_TECHNIQUES.has(parsed.technique)) {
+            continue;
+          }
+          const strokes = parsed.strokes.filter(isValidStroke);
+          results.push({
+            version: 3,
+            artworkId: parsed.artworkId,
+            difficulty: parsed.difficulty as DifficultyLevel,
+            technique: parsed.technique as PaintingTechnique,
+            strokes,
+            activeNumberId:
+              typeof parsed.activeNumberId === 'number' && parsed.activeNumberId >= 1
+                ? Math.round(parsed.activeNumberId)
+                : 1,
+            completed: Boolean(parsed.completed),
+            updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
+          });
+        } catch {
+          // Ignorar entrada corrupta.
+        }
+      }
+    } catch {
+      return [];
+    }
+    results.sort((a, b) => b.updatedAt - a.updatedAt);
+    return results;
+  }
+
+  findLatestInProgress(): SavedProgress | null {
+    const all = this.findAllProgress();
+    return all.find((p) => p.strokes.length > 0 && !p.completed) ?? null;
+  }
+
+  findBestProgressForArtwork(artworkId: string): SavedProgress | null {
+    const matches = this.findAllProgress().filter(
+      (p) => p.artworkId === artworkId && p.strokes.length > 0,
+    );
+    if (matches.length === 0) return null;
+    return matches.find((p) => !p.completed) ?? matches[0] ?? null;
+  }
 }

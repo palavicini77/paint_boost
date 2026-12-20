@@ -4,6 +4,18 @@ Todos los cambios notables de **Paint Boost** se documentarán en este archivo.
 
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto seguirá [Semantic Versioning](https://semver.org/lang/es/) a partir de su primera versión jugable.
 
+## [0.5.1] — Pantalla Inicial Editorial ("El Salón del Atelier") y Ficha de Obra
+
+### Added
+- **Pantalla inicial de pantalla completa** (`src/ui/homeScreen.ts`) con navegación superior limpia (**Inicio · Colección · Logros**), acceso en vivo a **Horas del Sol**, **Audio**, **Ajustes** y contador global `★ X/30`.
+- **Portada protagonista** que detecta automáticamente tu obra en curso para retomarla en 1 clic (`Continuar pintando`), más tarjetas por temática y acceso rápido al catálogo.
+- **Ficha de Obra en 2 pasos**: al elegir una pintura se abre un panel elegante donde seleccionas primero la **Dificultad (Nv. 1–5)** y luego el **Tipo de pintura (4 base + 2 desbloqueables)**, mostrando el avance exacto de esa combinación.
+- Helpers de inspección de progreso en `StorageService` (`findAllProgress`, `findLatestInProgress`, `findBestProgressForArtwork`).
+
+### Changed
+- **Carga diferida de WebGL2** (`src/main.ts`): el sitio abre instantáneamente en el menú sin bloquearse descargando imágenes pesadas ni consumiendo GPU mientras exploras la colección.
+- Reemplazado el antiguo modal `src/ui/gallery.ts` por la pantalla inicial dedicada; el botón superior izquierdo del lienzo pasa a ser **Menú**.
+
 ## [0.5.0] — Técnicas de Pintura (4+2), 5 Niveles de Dificultad y Panel de Logros
 
 ### Added
