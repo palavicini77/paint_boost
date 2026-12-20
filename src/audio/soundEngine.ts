@@ -2,19 +2,24 @@ import type { MaterialId, PaintingTechnique } from '../core/types';
 
 // Escala pentatónica mayor mediterránea (C4, D4, E4, G4, A4, C5, D5, E5).
 const SCALE_HZ: ReadonlyArray<number> = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25];
+const ZEN_CHORD_HZ: ReadonlyArray<number> = [130.81, 196.0, 293.66, 329.63];
 
 /**
  * Motor de audio táctil procedural con Web Audio API.
- * Ofrece firma sonora propia para cada una de las 6 técnicas de pintura,
- * brisa marina ambiental y acordes de logro.
+ * Incluye firma sonora por técnica de pintura, brisa marina, micro-clics
+ * de interfaz y banda sonora zen generativa opcional (0 KB extra).
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private seaGain: GainNode | null = null;
+  private musicPadGain: GainNode | null = null;
+  private musicNoteTimer: number | null = null;
   private seaStarted = false;
   private seaWanted = false;
+  private musicWanted = false;
+  private musicStarted = false;
   private mutedValue = false;
   private lastPaintMs = 0;
   private stepIdx = 0;
@@ -61,6 +66,7 @@ export class SoundEngine {
     this.noiseBuffer = buffer;
 
     if (this.seaWanted) this.startSeaBed();
+    if (this.musicWanted) this.startZenMusic();
   }
 
   setMuted(muted: boolean): void {
@@ -70,11 +76,87 @@ export class SoundEngine {
       this.masterGain.gain.cancelScheduledValues(now);
       this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.42, now, 0.06);
     }
+    this.syncMusicTimer();
   }
 
   toggleMute(): boolean {
     this.setMuted(!this.mutedValue);
     return this.mutedValue;
+  }
+
+  setAmbientMusicEnabled(enabled: boolean): void {
+    this.musicWanted = enabled;
+    if (!this.ctx || !this.masterGain) return;
+    if (enabled && !this.musicStarted) {
+      this.startZenMusic();
+    } else if (this.musicPadGain) {
+      const now = this.ctx.currentTime;
+      this.musicPadGain.gain.cancelScheduledValues(now);
+      this.musicPadGain.gain.setTargetAtTime(enabled ? 0.055 : 0.0, now, 0.9);
+    }
+    this.syncMusicTimer();
+  }
+
+  private startZenMusic(): void {
+    if (!this.ctx || !this.masterGain || this.musicStarted) return;
+    const ctx = this.ctx;
+    const padGain = ctx.createGain();
+    padGain.gain.value = 0.0;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 520;
+
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    lfo.type = 'sine';
+    lfo.frequency.value = 0.06;
+    lfoGain.gain.value = 180;
+    lfo.connect(lfoGain);
+    lfoGain.connect(filter.frequency);
+
+    for (const freq of ZEN_CHORD_HZ) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const g = ctx.createGain();
+      g.gain.value = 0.22;
+      osc.connect(g);
+      g.connect(filter);
+      osc.start();
+    }
+
+    filter.connect(padGain);
+    padGain.connect(this.masterGain);
+    lfo.start();
+    padGain.gain.setTargetAtTime(0.055, ctx.currentTime, 1.8);
+
+    this.musicPadGain = padGain;
+    this.musicStarted = true;
+    this.syncMusicTimer();
+  }
+
+  private syncMusicTimer(): void {
+    if (this.musicNoteTimer !== null) {
+      window.clearTimeout(this.musicNoteTimer);
+      this.musicNoteTimer = null;
+    }
+    if (!this.musicWanted || this.mutedValue || !this.ctx) return;
+
+    const scheduleNext = (): void => {
+      const delay = 2800 + Math.random() * 1900;
+      this.musicNoteTimer = window.setTimeout(() => {
+        this.musicNoteTimer = null;
+        if (!this.musicWanted || this.mutedValue || !this.ctx) return;
+        const hz = SCALE_HZ[Math.floor(Math.random() * SCALE_HZ.length)] ?? 392;
+        this.playTone(hz, 1.65, 'sine', 0.032, 0, (Math.random() - 0.5) * 6);
+        if (Math.random() > 0.62) {
+          this.playTone(hz * 1.5, 1.25, 'triangle', 0.016, 0.38);
+        }
+        scheduleNext();
+      }, delay);
+    };
+    scheduleNext();
   }
 
   setSeaAmbientActive(active: boolean): void {
@@ -178,6 +260,11 @@ export class SoundEngine {
     src.start(now, Math.random() * 0.8, durationSec + 0.04);
   }
 
+  playUiTick(): void {
+    if (!this.ctx || this.mutedValue) return;
+    this.playTone(460, 0.055, 'sine', 0.028, 0, (Math.random() - 0.5) * 18);
+  }
+
   playTechniquePaint(
     technique: PaintingTechnique,
     materialId: MaterialId,
@@ -201,32 +288,27 @@ export class SoundEngine {
         break;
       }
       case 'impasto': {
-        // Roce cálido y espeso de espátula sobre lienzo tensado.
         this.playNoiseBurst(520 + (1 - sizeFactor) * 180, 0.85, 0.22 + sizeFactor * 0.06, 0.2);
         this.playTone(185 + (1 - sizeFactor) * 55, 0.18, 'triangle', 0.065, 0, jitter);
         break;
       }
       case 'stained_glass': {
-        // Campana cristalina de vidrio encajando en plomo.
         const glassHz = baseHz * 1.5;
         this.playTone(glassHz, 0.34, 'sine', 0.08, 0, jitter * 0.4);
         this.playTone(glassHz * 2.0, 0.18, 'sine', 0.032, 0.015);
         break;
       }
       case 'kintsugi': {
-        // Trazo seco en papel washi + timbre dorado sutil.
         this.playNoiseBurst(1900, 1.5, 0.12, 0.1);
         this.playTone(baseHz * 2.0, 0.46, 'sine', 0.065, 0.01, jitter * 0.3);
         break;
       }
       case 'chalk_dark': {
-        // Fricción aterciopelada de tiza pastel sobre pizarra.
         this.playNoiseBurst(2400 - sizeFactor * 400, 1.3, 0.18, 0.14);
         this.playTone(baseHz, 0.22, 'triangle', 0.04, 0, jitter);
         break;
       }
       case 'pointillism': {
-        // Micro-pizzicato rítmico y ligero.
         this.playTone(baseHz * 1.25, 0.09, 'triangle', 0.085, 0, jitter * 0.5);
         this.playTone(baseHz * 2.5, 0.07, 'sine', 0.04, 0.045, jitter * 0.5);
         break;
@@ -245,6 +327,12 @@ export class SoundEngine {
     this.playTone(SCALE_HZ[7] ?? 659.25, 0.65, 'sine', 0.08, 0.14);
   }
 
+  playZoneComplete(): void {
+    this.playTone(329.63, 0.38, 'triangle', 0.07, 0);
+    this.playTone(440.0, 0.44, 'sine', 0.08, 0.06);
+    this.playTone(659.25, 0.72, 'sine', 0.085, 0.13);
+  }
+
   playArtworkComplete(): void {
     const chord = [261.63, 329.63, 392.0, 523.25, 659.25, 783.99];
     chord.forEach((hz, i) => {
@@ -253,13 +341,19 @@ export class SoundEngine {
   }
 
   dispose(): void {
+    if (this.musicNoteTimer !== null) {
+      window.clearTimeout(this.musicNoteTimer);
+      this.musicNoteTimer = null;
+    }
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;
       this.masterGain = null;
       this.seaGain = null;
+      this.musicPadGain = null;
       this.noiseBuffer = null;
       this.seaStarted = false;
+      this.musicStarted = false;
     }
   }
 }

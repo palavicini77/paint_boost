@@ -98,6 +98,7 @@ async function bootstrap(): Promise<void> {
 
   const sound = new SoundEngine();
   sound.setMuted(prefs.muted);
+  sound.setAmbientMusicEnabled(prefs.ambientMusic);
 
   const ambient = new AmbientOverlay(ambientCanvas);
   const overlay = new NumbersOverlay(numbersCanvas);
@@ -167,7 +168,47 @@ async function bootstrap(): Promise<void> {
     if (partial.muted !== undefined) {
       sound.setMuted(partial.muted);
     }
+    if (partial.ambientMusic !== undefined) {
+      sound.unlock();
+      sound.setAmbientMusicEnabled(partial.ambientMusic);
+    }
+    hud?.syncPreferences(prefs);
     homeScreen.syncState(unlocks, prefs, state);
+  };
+
+  const exportBackup = (): void => {
+    saveCurrentProgress(true);
+    const json = storage.exportBackupJson();
+    const blob = new Blob([json], { type: 'application/json' });
+    const dateTag = new Date().toISOString().slice(0, 10);
+    downloadBlob(blob, `paint-boost-respaldo-${dateTag}.json`);
+    hud?.showToast('Respaldo descargado (.json)');
+  };
+
+  const importBackup = (file: File): void => {
+    void file
+      .text()
+      .then((raw) => {
+        const result = storage.importBackupJson(raw);
+        prefs = storage.loadPreferences();
+        unlocks = storage.loadUnlocks();
+        document.documentElement.dataset.atmosphere = prefs.lastAtmosphere;
+        sound.setMuted(prefs.muted);
+        sound.setAmbientMusicEnabled(prefs.ambientMusic);
+        hud?.updateUnlocks(unlocks);
+        hud?.syncPreferences(prefs);
+        homeScreen.syncState(unlocks, prefs, state);
+        hud?.showToast(
+          `Respaldo importado · ${result.importedSessions} lienzos y ★ ${result.restoredStars}`,
+        );
+        if (state && !homeScreen.isOpen) {
+          void enterCanvasSession(state.artwork.id, state.artwork.difficulty, state.technique, true);
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        hud?.showToast('Archivo de respaldo no válido');
+      });
   };
 
   const toggleMute = (): boolean => {
@@ -242,13 +283,28 @@ async function bootstrap(): Promise<void> {
   const wireState = (targetState: PaintState): void => {
     for (const unsub of stateUnsubs) unsub();
     stateUnsubs = [
-      targetState.events.on('regionPainted', ({ materialId, areaNorm }) => {
+      targetState.events.on('regionPainted', ({ materialId, areaNorm, originU, originV, colorHex }) => {
         sound.playTechniquePaint(targetState.technique, materialId, areaNorm);
+        ambient.spawnPaintBurst(
+          originU,
+          originV,
+          colorHex,
+          targetState.technique,
+          performance.now(),
+          targetState.reducedMotion,
+        );
         onboarding?.sync(targetState, prefs.onboardingDismissed);
         saveCurrentProgress(false);
       }),
       targetState.events.on('activeNumberChanged', () => {
+        sound.playUiTick();
         saveCurrentProgress(false);
+      }),
+      targetState.events.on('zoneCompleted', ({ label, rect }) => {
+        if (targetState.isCompleted) return;
+        sound.playZoneComplete();
+        ambient.triggerZoneFlash(rect, performance.now());
+        hud?.showToast(`${label} completada · 100%`);
       }),
       targetState.events.on('numberCompleted', () => {
         sound.playNumberComplete();
@@ -312,6 +368,7 @@ async function bootstrap(): Promise<void> {
         timelapse?.stop();
         compass.clear();
         overlay.clearTrail();
+        ambient.clearEffects();
         sound.setSeaAmbientActive(false);
         storage.clearProgress(
           targetState.artwork.id,
@@ -357,6 +414,7 @@ async function bootstrap(): Promise<void> {
     artworkId: string,
     difficulty: DifficultyLevel,
     technique: PaintingTechnique,
+    forceReload = false,
   ): Promise<void> => {
     const safeTech = isTechniqueUnlocked(artworkId, technique, unlocks)
       ? technique
@@ -364,6 +422,7 @@ async function bootstrap(): Promise<void> {
 
     // Si ya es el lienzo cargado en memoria, simplemente volver al instante.
     if (
+      !forceReload &&
       state &&
       state.artwork.id === artworkId &&
       state.artwork.difficulty === difficulty &&
@@ -408,7 +467,7 @@ async function bootstrap(): Promise<void> {
         camera = new Camera2D(state.artwork.aspectRatio);
         camera.setMaxRelativeZoom(getDifficulty(state.artwork.difficulty).maxRelativeZoom);
         renderer = new WebGL2PaintRenderer(glCanvas, state.artwork);
-        atelier = new AtelierMode(state);
+        atelier = new AtelierMode(state, () => camera?.getVisibleArtworkRect() ?? { minU: 0, minV: 0, maxU: 1, maxV: 1 });
         timelapse = new TimelapseController(state, camera);
 
         controller = new PaintController(
@@ -470,17 +529,20 @@ async function bootstrap(): Promise<void> {
           },
           onResetArtwork: () => state?.reset(),
           onUpdatePreferences: updatePreferences,
+          onExportBackup: exportBackup,
+          onImportBackup: importBackup,
         });
-        hud.syncMuteButton(sound.muted);
+        hud.syncPreferences(prefs);
       } else {
         renderer.loadArtwork(state.artwork);
         camera.setMaxRelativeZoom(getDifficulty(state.artwork.difficulty).maxRelativeZoom);
         camera.setArtworkAspect(state.artwork.aspectRatio);
-        atelier = new AtelierMode(state);
+        atelier = new AtelierMode(state, () => camera?.getVisibleArtworkRect() ?? { minU: 0, minV: 0, maxU: 1, maxV: 1 });
         timelapse = new TimelapseController(state, camera);
         controller.setContext(state, idMap);
         hud.attachState(state);
         hud.updateUnlocks(unlocks);
+        hud.syncPreferences(prefs);
       }
 
       wireState(state);
@@ -516,6 +578,8 @@ async function bootstrap(): Promise<void> {
     onUnlockPreviewAtmospheres: unlockPreviewAtmospheres,
     onToggleMute: toggleMute,
     onUpdatePreferences: updatePreferences,
+    onExportBackup: exportBackup,
+    onImportBackup: importBackup,
   });
 
   homeScreen.open({ activeState: null, unlocks, prefs, tab: 'home' });
@@ -538,7 +602,7 @@ async function bootstrap(): Promise<void> {
       camera.update(rawDtSec, state.reducedMotion);
 
       renderer.render(state, camera, controller?.pointerUv ?? [0.5, 0.5], simTimeSec, nowMs);
-      ambient.render(state, camera, controller?.pointerNorm ?? [0.5, 0.5], simTimeSec);
+      ambient.render(state, camera, controller?.pointerNorm ?? [0.5, 0.5], simTimeSec, nowMs);
       overlay.render(state, camera, compass, nowMs);
       hud?.updateViewportIndicator(camera.getVisibleArtworkRect());
     }

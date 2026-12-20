@@ -4,6 +4,17 @@ Todos los cambios notables de **Paint Boost** se documentarán en este archivo.
 
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto seguirá [Semantic Versioning](https://semver.org/lang/es/) a partir de su primera versión jugable.
 
+## [1.0.0] — Cierre Gold de Fase 1
+
+### Added
+- **Pulido de flujo para niveles altos:** doble clic / doble toque para zoom rápido inteligente, auto-avance al siguiente color pendiente **dentro de la zona/vista actual**, detección `O(1)` de bloques completados (`zoneCompleted`) con destello dorado y acorde suave.
+- **Respaldo portátil (`.json`):** botones **Exportar respaldo** e **Importar respaldo** en Ajustes (tanto en el menú inicial como en el lienzo) para copiar o restaurar preferencias, estrellas y lienzos.
+- **Música ambiente zen generativa opcional** (`SoundEngine.setAmbientMusicEnabled`) independiente de los efectos de pincel.
+- **Acabado web/PWA:** favicon SVG (`public/favicon.svg`), manifiesto Web App (`public/manifest.webmanifest`) y metadatos Open Graph / Twitter Card en `index.html`.
+- **Descripciones cercanas por obra** mostradas en la portada protagonista, la Ficha de Obra y el pie editorial de la miniatura guía fija.
+- **Identidad visual y sensorial por técnica:** superficies físicas distintas del lienzo sin pintar (algodón, lino tejido, mesa de luz, fibras *washi*, pizarra negra y cartulina bristol), micro-partículas (`AmbientOverlay.spawnPaintBurst`), estelas de pincel diferenciadas y micro-animaciones táctiles (`swatchPop`, `colorCompleteGlow`, `sheetEnter`, `fadeLift`).
+- **Fase 3 documentada** en `docs/ROADMAP.md` (*Expansión de la Biblioteca 2D*).
+
 ## [0.5.1] — Pantalla Inicial Editorial ("El Salón del Atelier") y Ficha de Obra
 
 ### Added

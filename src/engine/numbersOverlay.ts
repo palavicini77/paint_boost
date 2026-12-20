@@ -289,27 +289,55 @@ export class NumbersOverlay {
       }
     }
 
-    // 6. Estela sutil del pincel al arrastrar.
+    // 6. Estela sutil del pincel al arrastrar, diferenciada según la técnica.
     if (!state.reducedMotion && !state.timelapseActive && this.trail.length > 0) {
-      const lifeMs = 340;
+      const lifeMs = state.technique === 'kintsugi' ? 440 : 340;
       while (this.trail.length > 0 && nowMs - (this.trail[0]?.bornMs ?? 0) > lifeMs) {
         this.trail.shift();
       }
 
-      if (this.trail.length > 1) {
+      if (state.technique === 'pointillism') {
+        ctx.save();
+        for (const pt of this.trail) {
+          const age = (nowMs - pt.bornMs) / lifeMs;
+          const alpha = Math.max(0, 1 - age) * 0.55;
+          if (alpha <= 0.02) continue;
+          ctx.fillStyle = pt.colorHex;
+          ctx.globalAlpha = alpha;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, Math.max(1.5, (1 - age) * 4.5), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (this.trail.length > 1) {
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
+        const baseWidth =
+          state.technique === 'impasto'
+            ? 14
+            : state.technique === 'chalk_dark'
+              ? 13
+              : state.technique === 'stained_glass'
+                ? 5
+                : state.technique === 'kintsugi'
+                  ? 6
+                  : 10;
         for (let i = 1; i < this.trail.length; i++) {
           const prev = this.trail[i - 1];
           const curr = this.trail[i];
           if (!prev || !curr) continue;
           const age = (nowMs - curr.bornMs) / lifeMs;
-          const alpha = Math.max(0, 1 - age) * 0.36;
+          const alpha = Math.max(0, 1 - age) * (state.technique === 'kintsugi' ? 0.62 : 0.36);
           if (alpha <= 0.01) continue;
-          ctx.strokeStyle = curr.colorHex;
+          ctx.strokeStyle =
+            state.technique === 'kintsugi'
+              ? '#F5C85C'
+              : state.technique === 'stained_glass'
+                ? '#FFFDF6'
+                : curr.colorHex;
           ctx.globalAlpha = alpha;
-          ctx.lineWidth = Math.max(2, (1 - age) * 10);
+          ctx.lineWidth = Math.max(1.5, (1 - age) * baseWidth);
           ctx.beginPath();
           ctx.moveTo(prev.x, prev.y);
           ctx.lineTo(curr.x, curr.y);

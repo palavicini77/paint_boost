@@ -35,6 +35,8 @@ export interface HomeScreenCallbacks {
   readonly onUnlockPreviewAtmospheres: () => void;
   readonly onToggleMute: () => boolean;
   readonly onUpdatePreferences: (partial: Partial<UserPreferences>) => void;
+  readonly onExportBackup: () => void;
+  readonly onImportBackup: (file: File) => void;
 }
 
 export interface HomeOpenContext {
@@ -74,6 +76,7 @@ export class HomeScreen {
   private readonly atmUnlockNote: HTMLDivElement;
 
   private readonly settingsPopover: HTMLDivElement;
+  private readonly musicCheckbox: HTMLInputElement;
   private readonly rmCheckbox: HTMLInputElement;
   private readonly hcCheckbox: HTMLInputElement;
 
@@ -280,6 +283,17 @@ export class HomeScreen {
     });
     setHeader.append(setTitle, setClose);
 
+    const musicRow = document.createElement('label');
+    musicRow.className = 'setting-row';
+    const musicText = document.createElement('span');
+    musicText.textContent = 'Música ambiente zen';
+    this.musicCheckbox = document.createElement('input');
+    this.musicCheckbox.type = 'checkbox';
+    this.musicCheckbox.addEventListener('change', () => {
+      this.callbacks.onUpdatePreferences({ ambientMusic: this.musicCheckbox.checked });
+    });
+    musicRow.append(musicText, this.musicCheckbox);
+
     const rmRow = document.createElement('label');
     rmRow.className = 'setting-row';
     const rmText = document.createElement('span');
@@ -306,7 +320,33 @@ export class HomeScreen {
     autoSaveNote.className = 'unlock-note';
     autoSaveNote.textContent =
       'Guardado automático activo en este navegador. Cada combinación (obra, dificultad, técnica) conserva su avance.';
-    this.settingsPopover.append(setHeader, rmRow, hcRow, autoSaveNote);
+
+    const backupRow = document.createElement('div');
+    backupRow.className = 'backup-actions';
+    const exportBtn = document.createElement('button');
+    exportBtn.type = 'button';
+    exportBtn.className = 'ctrl-btn';
+    exportBtn.textContent = 'Exportar respaldo';
+    exportBtn.addEventListener('click', () => this.callbacks.onExportBackup());
+
+    const importInput = document.createElement('input');
+    importInput.type = 'file';
+    importInput.accept = '.json,application/json';
+    importInput.hidden = true;
+    importInput.addEventListener('change', () => {
+      const file = importInput.files?.[0];
+      if (file) this.callbacks.onImportBackup(file);
+      importInput.value = '';
+    });
+
+    const importBtn = document.createElement('button');
+    importBtn.type = 'button';
+    importBtn.className = 'ctrl-btn';
+    importBtn.textContent = 'Importar respaldo';
+    importBtn.addEventListener('click', () => importInput.click());
+    backupRow.append(exportBtn, importBtn, importInput);
+
+    this.settingsPopover.append(setHeader, musicRow, rmRow, hcRow, autoSaveNote, backupRow);
 
     // Contenido desplazable principal
     this.contentEl = document.createElement('main');
@@ -449,6 +489,7 @@ export class HomeScreen {
 
     if (this.prefs) {
       this.syncMuteIcon(this.prefs.muted);
+      this.musicCheckbox.checked = this.prefs.ambientMusic;
       this.rmCheckbox.checked = Boolean(
         this.prefs.reducedMotionOverride ??
           (typeof window !== 'undefined' &&
@@ -593,11 +634,15 @@ export class HomeScreen {
     meta.className = 'home-hero-meta';
     meta.textContent = `${heroData.artwork.category} · ${diffDef.shortName} ${diffDef.name} · ${techDef.shortName}`;
 
+    const heroDesc = document.createElement('p');
+    heroDesc.className = 'home-hero-desc';
+    heroDesc.textContent = heroData.artwork.description;
+
     const specs = document.createElement('p');
     specs.className = 'home-hero-specs';
     specs.textContent = `${levelMeta.colorCount} tonos · ${levelMeta.regionCount.toLocaleString('es-ES')} divisiones · Guardado automático`;
 
-    copy.append(kicker, title, meta, specs);
+    copy.append(kicker, title, meta, heroDesc, specs);
 
     if (heroData.hasProgress) {
       const progWrap = document.createElement('div');
@@ -1077,6 +1122,10 @@ export class HomeScreen {
     titleEl.className = 'sheet-title';
     titleEl.textContent = item.title;
 
+    const descEl = document.createElement('p');
+    descEl.className = 'sheet-desc';
+    descEl.textContent = item.description;
+
     const starsLine = document.createElement('div');
     starsLine.className = 'sheet-stars-line';
     starsLine.textContent = `${DIFFICULTIES.map((d) => (starsSet.has(d.level) ? '★' : '☆')).join('')}  ·  ${starsSet.size}/5 dificultades  ·  ${baseDone}/${BASE_TECHNIQUES.length} técnicas base`;
@@ -1098,7 +1147,7 @@ export class HomeScreen {
     bar.append(fill);
     statusBox.append(statusText, bar);
 
-    left.append(imgWrap, catEl, titleEl, starsLine, statusBox);
+    left.append(imgWrap, catEl, titleEl, descEl, starsLine, statusBox);
 
     // Columna derecha: Paso 1 Dificultad + Paso 2 Técnica + CTA
     const right = document.createElement('div');

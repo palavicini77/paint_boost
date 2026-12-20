@@ -72,6 +72,7 @@ export interface CompassTarget {
 
 export interface UserPreferences {
   readonly muted: boolean;
+  readonly ambientMusic: boolean;
   readonly reducedMotionOverride: boolean | null;
   readonly highContrastNumbers: boolean;
   readonly onboardingDismissed: boolean;
@@ -178,6 +179,7 @@ export interface ArtworkLevelMeta {
 export interface ArtworkSummary {
   readonly id: string;
   readonly title: string;
+  readonly description: string;
   readonly category: string;
   readonly categoryGroup: ArtworkCategoryGroup;
   readonly styleLabel: string;
@@ -254,10 +256,18 @@ export interface AppEvents {
     readonly numberId: number;
     readonly materialId: MaterialId;
     readonly areaNorm: number;
+    readonly originU: number;
+    readonly originV: number;
+    readonly colorHex: string;
     readonly paintedCount: number;
     readonly totalCount: number;
   };
   numberCompleted: number;
+  zoneCompleted: {
+    readonly zoneIndex: number;
+    readonly label: string;
+    readonly rect: FocusRect;
+  };
   ambientAwakened: AmbientKey;
   artworkCompleted: void;
   timelapseStarted: void;

@@ -52,6 +52,8 @@ export interface HudCallbacks {
   onExportPostcard: () => Promise<void>;
   onResetArtwork: () => void;
   onUpdatePreferences: (partial: Partial<UserPreferences>) => void;
+  onExportBackup: () => void;
+  onImportBackup: (file: File) => void;
 }
 
 /**
@@ -92,6 +94,7 @@ export class HudController {
 
   private readonly refCard: HTMLDivElement;
   private readonly refImg: HTMLImageElement;
+  private readonly refCaptionEl: HTMLParagraphElement;
   private readonly refViewportBox: HTMLDivElement;
   private readonly refZonesGrid: HTMLDivElement;
   private readonly refZonesBtn: HTMLButtonElement;
@@ -111,6 +114,7 @@ export class HudController {
   private readonly atmUnlockNote: HTMLDivElement;
 
   private readonly settingsPopover: HTMLDivElement;
+  private readonly ambientMusicCheckbox: HTMLInputElement;
   private readonly reducedMotionCheckbox: HTMLInputElement;
   private readonly highContrastCheckbox: HTMLInputElement;
 
@@ -424,7 +428,9 @@ export class HudController {
     this.refZonesGrid.hidden = true;
 
     refFrame.append(this.refImg, this.refViewportBox, this.refZonesGrid);
-    this.refCard.append(refHeader, refFrame);
+    this.refCaptionEl = document.createElement('p');
+    this.refCaptionEl.className = 'ref-caption';
+    this.refCard.append(refHeader, refFrame, this.refCaptionEl);
 
     this.refRestoreChip = document.createElement('button');
     this.refRestoreChip.type = 'button';
@@ -504,6 +510,19 @@ export class HudController {
     });
     setHeader.append(setTitle, setClose);
 
+    const musicRow = document.createElement('label');
+    musicRow.className = 'setting-row';
+    const musicText = document.createElement('span');
+    musicText.textContent = 'Música ambiente zen';
+    this.ambientMusicCheckbox = document.createElement('input');
+    this.ambientMusicCheckbox.type = 'checkbox';
+    this.ambientMusicCheckbox.addEventListener('change', () => {
+      this.callbacks.onUpdatePreferences({
+        ambientMusic: this.ambientMusicCheckbox.checked,
+      });
+    });
+    musicRow.append(musicText, this.ambientMusicCheckbox);
+
     const rmRow = document.createElement('label');
     rmRow.className = 'setting-row';
     const rmText = document.createElement('span');
@@ -537,12 +556,33 @@ export class HudController {
     saveHint.textContent =
       'Guardado automático activo en este navegador para cada (obra, dificultad, técnica).';
 
+    const backupRow = document.createElement('div');
+    backupRow.className = 'backup-actions';
+    const exportBackupBtn = this.makeBtn('Exportar respaldo', 'Descargar copia .json de todo tu progreso', () => {
+      this.callbacks.onExportBackup();
+    });
+    const importInput = document.createElement('input');
+    importInput.type = 'file';
+    importInput.accept = '.json,application/json';
+    importInput.hidden = true;
+    importInput.addEventListener('change', () => {
+      const file = importInput.files?.[0];
+      if (file) {
+        this.callbacks.onImportBackup(file);
+      }
+      importInput.value = '';
+    });
+    const importBackupBtn = this.makeBtn('Importar respaldo', 'Restaurar progreso desde un archivo .json', () => {
+      importInput.click();
+    });
+    backupRow.append(exportBackupBtn, importBackupBtn, importInput);
+
     const keysHint = document.createElement('div');
     keysHint.className = 'unlock-note';
     keysHint.textContent =
-      'Alt+clic cuentagotas · N siguiente color · Z enmarcar área · G guía · R cuadro completo · M audio · H ocultar';
+      'Doble clic zoom rápido · Alt+clic cuentagotas · N siguiente color · Z enmarcar · G guía · R cuadro completo · M audio · H ocultar';
 
-    this.settingsPopover.append(setHeader, rmRow, hcRow, saveHint, keysHint);
+    this.settingsPopover.append(setHeader, musicRow, rmRow, hcRow, saveHint, backupRow, keysHint);
 
     // -----------------------------------------------------------------------
     // 5. Toast, banner de obra completada, timelapse y botón mostrar UI
@@ -718,6 +758,8 @@ export class HudController {
     this.reducedMotionCheckbox.checked = state.reducedMotion;
     this.highContrastCheckbox.checked = state.highContrastNumbers;
     this.refImg.src = state.artwork.artImage.src;
+    const summary = this.catalog.find((item) => item.id === state.artwork.id);
+    this.refCaptionEl.textContent = summary?.description ?? '';
     this.lastVisibleKey = '';
 
     this.rebuildZonesGrid();
@@ -730,6 +772,13 @@ export class HudController {
     this.unlocks = unlocks;
     this.syncPickersAndStats();
     this.syncAtmosphereUI();
+  }
+
+  syncPreferences(prefs: UserPreferences): void {
+    this.ambientMusicCheckbox.checked = prefs.ambientMusic;
+    this.reducedMotionCheckbox.checked = this.state.reducedMotion;
+    this.highContrastCheckbox.checked = prefs.highContrastNumbers;
+    this.syncMuteButton(prefs.muted);
   }
 
   syncMuteButton(muted: boolean): void {

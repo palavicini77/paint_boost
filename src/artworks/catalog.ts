@@ -27,6 +27,7 @@ export const ARTWORK_CATALOG: ReadonlyArray<ArtworkSummary> = [
   {
     id: 'terraza-sobre-el-egeo',
     title: 'Terraza sobre el Egeo',
+    description: 'Una terraza blanca bañada por el sol del mediodía, con cúpulas azules y buganvillas frente al mar sereno.',
     category: 'Paisajes reales · Mediterráneo',
     categoryGroup: 'paisajes-reales',
     styleLabel: 'Acuarela y gouache',
@@ -37,6 +38,7 @@ export const ARTWORK_CATALOG: ReadonlyArray<ArtworkSummary> = [
   {
     id: 'callejon-de-amalfi',
     title: 'Callejón de Amalfi',
+    description: 'Escaleras de piedra tibia, macetas en flor y fachadas ocre que descienden hacia la costa italiana.',
     category: 'Paisajes reales · Mediterráneo',
     categoryGroup: 'paisajes-reales',
     styleLabel: 'Óleo impresionista',
@@ -47,6 +49,7 @@ export const ARTWORK_CATALOG: ReadonlyArray<ArtworkSummary> = [
   {
     id: 'bosque-otono-kioto',
     title: 'Bosque de Otoño en Kioto',
+    description: 'Un sendero de arces carmesí y un puente rojo guían la mirada hacia una pagoda envuelta en bruma.',
     category: 'Paisajes reales · Bosques',
     categoryGroup: 'paisajes-reales',
     styleLabel: 'Acuarela japonesa',
@@ -57,6 +60,7 @@ export const ARTWORK_CATALOG: ReadonlyArray<ArtworkSummary> = [
   {
     id: 'observatorio-en-las-nubes',
     title: 'Observatorio en las Nubes',
+    description: 'Cúpulas de bronce y jardines suspendidos sobre un peñasco que flota encima de un océano dorado de nubes.',
     category: 'Paisajes ficticios · Fantasía',
     categoryGroup: 'paisajes-ficticios',
     styleLabel: 'Gouache pictórico',
@@ -67,6 +71,7 @@ export const ARTWORK_CATALOG: ReadonlyArray<ArtworkSummary> = [
   {
     id: 'jardin-cristal-neon',
     title: 'Jardín de Cristal',
+    description: 'Invernadero futurista de arcos blancos donde la flora luminosa se refleja en aguas calmas al anochecer.',
     category: 'Paisajes ficticios · Futurista',
     categoryGroup: 'paisajes-ficticios',
     styleLabel: 'Acrílico luminoso',
@@ -77,6 +82,7 @@ export const ARTWORK_CATALOG: ReadonlyArray<ArtworkSummary> = [
   {
     id: 'puente-piedra-atardecer',
     title: 'Puente al Atardecer',
+    description: 'Arcos históricos de piedra y faroles encendidos reflejándose en el río mientras cae la luz cobriza.',
     category: 'Arquitectura · Histórica',
     categoryGroup: 'arquitectura',
     styleLabel: 'Óleo con espátula',

@@ -99,8 +99,9 @@ Para activar el sitio público en `https://palavicini77.github.io/paint_boost/`:
 
 ## Estado actual
 
-- **Hito actual:** **Hito 4.5 — Técnicas de Pintura (4+2), 5 Dificultades y Panel de Logros** completado y desplegado en GitHub Pages (`https://palavicini77.github.io/paint_boost/`).
-- **Motor y datos:** textura de estado GPU 2D (`2048×12`, hasta 8.191 regiones), **30 paquetes de dificultad** (`6 obras × 5 niveles`), 6 shaders de técnicas con audio procedural dedicado, zoom máximo adaptativo (hasta `18×` en Nv. 5), cuadrículas sugeridas adaptativas (`3×2`, `4×3`, `5×4`) y botón/atajo `N` (*Siguiente color visible*).
-- **Persistencia y logros:** guardado automático en `localStorage` (`v3`) por `(obra, dificultad, técnica)` y medallero por temática con estrellas y desbloqueo de las 2 técnicas secretas por escena.
+- **Hito actual:** **Fase 1 cerrada (Gold Master)** y desplegada en GitHub Pages (`https://palavicini77.github.io/paint_boost/`).
+- **Motor y datos:** textura de estado GPU 2D (`2048×12`, hasta 8.191 regiones), **30 paquetes de dificultad** (`6 obras × 5 niveles`), 6 shaders de técnicas con superficies de lienzo, micro-partículas, estelas y audio procedural dedicados, zoom máximo adaptativo (`18×` en Nv. 5), doble clic para zoom rápido, auto-avance inteligente por zona, celebración por bloque completado, cuadrículas (`3×2`, `4×3`, `5×4`) y botón/atajo `N` (*Siguiente color visible*).
+- **Persistencia, audio y PWA:** guardado automático en `localStorage` (`v3`) + **exportación/importación `.json`**, música ambiente zen generativa opcional, favicon SVG, metadatos Open Graph y manifiesto PWA instalable.
+- **Próximas fases:** **Fase 2** (*Diorama Blanco* en 3D con Three.js) y **Fase 3** (expansión de la biblioteca 2D y equilibrio de *Arquitectura*).
 - **Verificación y publicación:** script `npm.cmd run verify` (`tools/verify-catalog.mjs`), smoke test sobre `vite preview` y despliegue automatizado en GitHub Pages.
 - **Próximo paso:** `Hito 5 — Fase 2: Modo "Diorama Blanco" (3D)` con Three.js diferido.

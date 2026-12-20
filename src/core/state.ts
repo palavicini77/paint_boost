@@ -79,6 +79,10 @@ export class PaintState {
   private readonly replayEntries = new Map<number, RegionPaintEntry>();
   private readonly totalsByNumber = new Map<number, number>();
   private readonly paintedByNumber = new Map<number, number>();
+  private readonly colorHexByNumber = new Map<number, string>();
+  private readonly zoneTotals: number[] = [];
+  private readonly zonePainted: number[] = [];
+  private readonly completedZoneIndices = new Set<number>();
   private readonly awakeAmbients = new Set<AmbientKey>();
   private readonly materialFlashUntilMs = new Map<number, number>();
   private readonly strokeHistory: StrokeRecord[] = [];
@@ -97,6 +101,13 @@ export class PaintState {
     for (const color of artwork.palette) {
       this.totalsByNumber.set(color.numberId, 0);
       this.paintedByNumber.set(color.numberId, 0);
+      this.colorHexByNumber.set(color.numberId, color.hex);
+    }
+
+    const { cols, rows } = this.getZoneGridDims();
+    for (let i = 0; i < cols * rows; i++) {
+      this.zoneTotals.push(0);
+      this.zonePainted.push(0);
     }
 
     for (const region of artwork.regions) {
@@ -104,6 +115,8 @@ export class PaintState {
         region.numberId,
         (this.totalsByNumber.get(region.numberId) ?? 0) + 1,
       );
+      const zIdx = this.getRegionZoneIndex(region);
+      this.zoneTotals[zIdx] = (this.zoneTotals[zIdx] ?? 0) + 1;
     }
 
     this.activeNumberIdValue =
@@ -178,6 +191,27 @@ export class PaintState {
   getZoneGridDims(): { cols: number; rows: number } {
     const def = getDifficulty(this.artwork.difficulty);
     return { cols: def.gridCols, rows: def.gridRows };
+  }
+
+  private getRegionZoneIndex(region: RegionRuntimeMeta): number {
+    const { cols, rows } = this.getZoneGridDims();
+    const col = Math.min(cols - 1, Math.max(0, Math.floor(region.labelU * cols)));
+    const row = Math.min(rows - 1, Math.max(0, Math.floor(region.labelV * rows)));
+    return row * cols + col;
+  }
+
+  private getZoneRectByIndex(zoneIndex: number): FocusRect {
+    const { cols, rows } = this.getZoneGridDims();
+    const col = zoneIndex % cols;
+    const row = Math.floor(zoneIndex / cols);
+    return {
+      minU: col / cols,
+      minV: row / rows,
+      maxU: (col + 1) / cols,
+      maxV: (row + 1) / rows,
+      label: `Zona ${zoneIndex + 1}`,
+      zoneIndex,
+    };
   }
 
   /**
@@ -489,9 +523,27 @@ export class PaintState {
       numberId: meta.numberId,
       materialId: meta.materialId,
       areaNorm: meta.areaNorm,
+      originU: u,
+      originV: v,
+      colorHex: this.colorHexByNumber.get(meta.numberId) ?? '#1B6599',
       paintedCount: this.paintedCount,
       totalCount: this.totalCount,
     });
+
+    // Detección O(1) de bloque sugerido completado.
+    const zIdx = this.getRegionZoneIndex(meta);
+    const nextZonePainted = (this.zonePainted[zIdx] ?? 0) + 1;
+    this.zonePainted[zIdx] = nextZonePainted;
+    const zTotal = this.zoneTotals[zIdx] ?? 0;
+    if (zTotal > 0 && nextZonePainted >= zTotal && !this.completedZoneIndices.has(zIdx)) {
+      this.completedZoneIndices.add(zIdx);
+      const rect = this.getZoneRectByIndex(zIdx);
+      this.events.emit('zoneCompleted', {
+        zoneIndex: zIdx,
+        label: rect.label ?? `Zona ${zIdx + 1}`,
+        rect,
+      });
+    }
 
     const numTotal = this.totalsByNumber.get(meta.numberId) ?? 0;
     if (numTotal > 0 && nextNumPainted >= numTotal) {
@@ -524,6 +576,8 @@ export class PaintState {
     for (const color of this.artwork.palette) {
       this.paintedByNumber.set(color.numberId, 0);
     }
+    this.zonePainted.fill(0);
+    this.completedZoneIndices.clear();
 
     for (const stroke of strokes) {
       const meta = this.artwork.regionById.get(stroke.regionId);
@@ -544,6 +598,8 @@ export class PaintState {
         meta.numberId,
         (this.paintedByNumber.get(meta.numberId) ?? 0) + 1,
       );
+      const zIdx = this.getRegionZoneIndex(meta);
+      this.zonePainted[zIdx] = (this.zonePainted[zIdx] ?? 0) + 1;
 
       this.strokeHistory.push({
         timestampMs: stroke.timestampMs,
@@ -551,6 +607,13 @@ export class PaintState {
         originU: u,
         originV: v,
       });
+    }
+
+    for (let i = 0; i < this.zoneTotals.length; i++) {
+      const zTotal = this.zoneTotals[i] ?? 0;
+      if (zTotal > 0 && (this.zonePainted[i] ?? 0) >= zTotal) {
+        this.completedZoneIndices.add(i);
+      }
     }
 
     const ratio = this.completionRatio;
@@ -711,6 +774,8 @@ export class PaintState {
     for (const color of this.artwork.palette) {
       this.paintedByNumber.set(color.numberId, 0);
     }
+    this.zonePainted.fill(0);
+    this.completedZoneIndices.clear();
 
     this.activeNumberIdValue =
       this.findFirstUnpaintedNumber() ?? this.artwork.palette[0]?.numberId ?? 1;

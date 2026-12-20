@@ -2878,6 +2878,147 @@ html[data-atmosphere='night'] .sheet-tech-card {
   }
 }
 
+/* =========================================================================
+   Micro-animaciones táctiles y detalles editoriales de cierre de Fase 1
+   ========================================================================= */
+@keyframes swatchPop {
+  0% {
+    transform: scale(0.92);
+  }
+  55% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes colorCompleteGlow {
+  0% {
+    box-shadow: 0 0 0 0 rgba(201, 151, 50, 0.7);
+  }
+  70% {
+    box-shadow: 0 0 0 9px rgba(201, 151, 50, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(201, 151, 50, 0);
+  }
+}
+
+@keyframes sheetEnter {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fadeLift {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes metaDotPulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.18);
+  }
+}
+
+.icon-btn:active,
+.ctrl-btn:active,
+.brand-gallery-btn:active,
+.home-cta-primary:active,
+.home-cta-secondary:active,
+.home-nav-tab:active,
+.gallery-tab:active,
+.sheet-diff-card:active,
+.sheet-tech-card:active,
+.ach-star-btn:active,
+.ach-tech-chip:active {
+  transform: scale(0.96);
+}
+
+.swatch-btn.is-active {
+  animation: swatchPop 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.swatch-btn.is-complete {
+  animation: colorCompleteGlow 720ms ease-out;
+}
+
+.artwork-sheet {
+  animation: sheetEnter 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.home-hero,
+.home-section,
+.collection-header,
+.collection-grid,
+.achievements-pane.is-fullpage {
+  animation: fadeLift 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.meta-swatch-dot {
+  animation: metaDotPulse 3.6s ease-in-out infinite;
+}
+
+.ref-caption {
+  margin: 7px 2px 1px;
+  font-size: 0.64rem;
+  line-height: 1.32;
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+.home-hero-desc {
+  margin: 2px 0 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  max-width: 52ch;
+}
+
+.sheet-desc {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.48;
+  color: var(--ink-soft);
+}
+
+.backup-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--glass-border);
+}
+
+.backup-actions .ctrl-btn {
+  justify-content: center;
+  text-align: center;
+  font-size: 0.72rem;
+  padding: 6px 8px;
+}
+
+@media (max-width: 680px) {
+  .ref-caption {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -228,9 +228,22 @@ void main() {
   bool isDarkCanvas = (uTechnique == 4);
 
   vec3 effectiveDesk = isDarkCanvas ? vec3(0.065, 0.072, 0.095) : uDeskColor;
-  vec3 effectivePaper = isDarkCanvas ? vec3(0.10, 0.108, 0.132) : uPaperColor;
-  if (uTechnique == 3 && !isDarkCanvas) {
-    effectivePaper = mix(uPaperColor, vec3(0.955, 0.915, 0.825), 0.35);
+  vec3 effectivePaper = uPaperColor;
+  if (uTechnique == 1) {
+    // Óleo impasto: lienzo de lino crudo cálido.
+    effectivePaper = mix(uPaperColor, vec3(0.915, 0.885, 0.825), 0.55);
+  } else if (uTechnique == 2) {
+    // Vitral: pergamino translúcido frío tipo mesa de luz.
+    effectivePaper = mix(uPaperColor, vec3(0.93, 0.96, 0.985), 0.65);
+  } else if (uTechnique == 3) {
+    // Kintsugi: papel washi artesanal marfil.
+    effectivePaper = mix(uPaperColor, vec3(0.955, 0.912, 0.818), 0.45);
+  } else if (uTechnique == 4) {
+    // Pastel sobre negro: pizarra negro carbón.
+    effectivePaper = vec3(0.095, 0.104, 0.128);
+  } else if (uTechnique == 5) {
+    // Puntillismo: cartulina bristol clara y nítida.
+    effectivePaper = mix(uPaperColor, vec3(0.985, 0.976, 0.952), 0.62);
   }
 
   // Escritorio editorial exterior con sombra proyectada de la lámina.
@@ -257,7 +270,28 @@ void main() {
   float paperGrain = paperFine * 0.6 + paperFiber * 0.4;
   vec3 paperColor = effectivePaper
     + (paperMacro - 0.5) * (isDarkCanvas ? 0.018 : 0.022)
-    + (paperGrain - 0.5) * (isDarkCanvas ? 0.026 : 0.024);
+    + (paperGrain - 0.5) * (isDarkCanvas ? 0.028 : 0.024);
+
+  if (uTechnique == 1) {
+    // Trama de lino tejido visible desde antes de pintar.
+    float weaveX = sin(clampedUv.x * 580.0 * uArtworkAspect);
+    float weaveY = sin(clampedUv.y * 580.0);
+    paperColor += (weaveX * weaveY) * 0.016;
+  } else if (uTechnique == 2) {
+    // Luminosidad sutil de mesa de luz.
+    vec2 center = clampedUv - 0.5;
+    float lightFalloff = 1.0 - dot(center, center) * 0.32;
+    paperColor *= mix(0.94, 1.03, lightFalloff);
+  } else if (uTechnique == 3) {
+    // Fibras largas de morera en papel washi.
+    float fiberA = valueNoise(vec2(clampedUv.x * 38.0, clampedUv.y * 280.0));
+    float fiberB = valueNoise(vec2(clampedUv.x * 260.0, clampedUv.y * 42.0));
+    paperColor += ((smoothstep(0.76, 0.92, fiberA) + smoothstep(0.78, 0.93, fiberB)) * 0.024);
+  } else if (uTechnique == 4) {
+    // Viñeta aterciopelada en pizarra negra.
+    vec2 center = clampedUv - 0.5;
+    paperColor *= 1.0 - dot(center, center) * 0.42;
+  }
 
   // Lectura O(1) del ID-Map exacto sin pérdida.
   ivec2 idSize = textureSize(uIdMap, 0);

@@ -25,6 +25,7 @@ const VALID_ATMOSPHERES: ReadonlySet<string> = new Set(['noon', 'sunset', 'night
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
   muted: false,
+  ambientMusic: false,
   reducedMotionOverride: null,
   highContrastNumbers: false,
   onboardingDismissed: false,
@@ -122,6 +123,10 @@ export class StorageService {
       const parsed = JSON.parse(raw) as Partial<UserPreferences>;
       return {
         muted: typeof parsed.muted === 'boolean' ? parsed.muted : DEFAULT_PREFERENCES.muted,
+        ambientMusic:
+          typeof parsed.ambientMusic === 'boolean'
+            ? parsed.ambientMusic
+            : DEFAULT_PREFERENCES.ambientMusic,
         reducedMotionOverride:
           typeof parsed.reducedMotionOverride === 'boolean' || parsed.reducedMotionOverride === null
             ? parsed.reducedMotionOverride
@@ -370,5 +375,121 @@ export class StorageService {
     );
     if (matches.length === 0) return null;
     return matches.find((p) => !p.completed) ?? matches[0] ?? null;
+  }
+
+  exportBackupJson(): string {
+    const payload = {
+      app: 'paint_boost',
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      prefs: this.loadPreferences(),
+      unlocks: this.loadUnlocks(),
+      progress: this.findAllProgress(),
+    };
+    return JSON.stringify(payload, null, 2);
+  }
+
+  importBackupJson(raw: string): { importedSessions: number; restoredStars: number } {
+    const parsed = JSON.parse(raw) as {
+      app?: unknown;
+      prefs?: Partial<UserPreferences>;
+      unlocks?: Partial<UnlockData>;
+      progress?: unknown;
+    };
+    if (!parsed || typeof parsed !== 'object' || parsed.app !== 'paint_boost') {
+      throw new Error('El archivo no es un respaldo válido de Paint Boost.');
+    }
+
+    if (parsed.prefs && typeof parsed.prefs === 'object') {
+      const merged: UserPreferences = {
+        ...DEFAULT_PREFERENCES,
+        muted:
+          typeof parsed.prefs.muted === 'boolean'
+            ? parsed.prefs.muted
+            : DEFAULT_PREFERENCES.muted,
+        ambientMusic:
+          typeof parsed.prefs.ambientMusic === 'boolean'
+            ? parsed.prefs.ambientMusic
+            : DEFAULT_PREFERENCES.ambientMusic,
+        reducedMotionOverride:
+          typeof parsed.prefs.reducedMotionOverride === 'boolean' ||
+          parsed.prefs.reducedMotionOverride === null
+            ? parsed.prefs.reducedMotionOverride
+            : null,
+        highContrastNumbers:
+          typeof parsed.prefs.highContrastNumbers === 'boolean'
+            ? parsed.prefs.highContrastNumbers
+            : DEFAULT_PREFERENCES.highContrastNumbers,
+        onboardingDismissed:
+          typeof parsed.prefs.onboardingDismissed === 'boolean'
+            ? parsed.prefs.onboardingDismissed
+            : DEFAULT_PREFERENCES.onboardingDismissed,
+        lastArtworkId:
+          typeof parsed.prefs.lastArtworkId === 'string' && parsed.prefs.lastArtworkId.length > 0
+            ? parsed.prefs.lastArtworkId
+            : DEFAULT_PREFERENCES.lastArtworkId,
+        lastTechnique:
+          typeof parsed.prefs.lastTechnique === 'string' &&
+          VALID_TECHNIQUES.has(parsed.prefs.lastTechnique)
+            ? (parsed.prefs.lastTechnique as PaintingTechnique)
+            : DEFAULT_PREFERENCES.lastTechnique,
+        lastDifficulty:
+          typeof parsed.prefs.lastDifficulty === 'number' &&
+          VALID_DIFFICULTIES.has(parsed.prefs.lastDifficulty)
+            ? (parsed.prefs.lastDifficulty as DifficultyLevel)
+            : DEFAULT_PREFERENCES.lastDifficulty,
+        lastAtmosphere:
+          typeof parsed.prefs.lastAtmosphere === 'string' &&
+          VALID_ATMOSPHERES.has(parsed.prefs.lastAtmosphere)
+            ? (parsed.prefs.lastAtmosphere as AtmosphereId)
+            : DEFAULT_PREFERENCES.lastAtmosphere,
+      };
+      this.savePreferences(merged);
+    }
+
+    let restoredStars = 0;
+    if (parsed.unlocks && typeof parsed.unlocks === 'object') {
+      safeSet(this.storage, UNLOCKS_KEY, JSON.stringify(parsed.unlocks));
+      const cleanUnlocks = this.loadUnlocks();
+      this.saveUnlocks(cleanUnlocks);
+      for (const arr of Object.values(cleanUnlocks.completedDifficulties)) {
+        restoredStars += arr.length;
+      }
+    }
+
+    let importedSessions = 0;
+    if (Array.isArray(parsed.progress)) {
+      for (const item of parsed.progress) {
+        if (!item || typeof item !== 'object') continue;
+        const p = item as Partial<SavedProgress>;
+        if (
+          typeof p.artworkId !== 'string' ||
+          typeof p.difficulty !== 'number' ||
+          !VALID_DIFFICULTIES.has(p.difficulty) ||
+          typeof p.technique !== 'string' ||
+          !VALID_TECHNIQUES.has(p.technique) ||
+          !Array.isArray(p.strokes)
+        ) {
+          continue;
+        }
+        const strokes = p.strokes.filter(isValidStroke);
+        this.saveProgress({
+          version: 3,
+          artworkId: p.artworkId,
+          difficulty: p.difficulty as DifficultyLevel,
+          technique: p.technique as PaintingTechnique,
+          strokes,
+          activeNumberId:
+            typeof p.activeNumberId === 'number' && p.activeNumberId >= 1
+              ? Math.round(p.activeNumberId)
+              : 1,
+          completed: Boolean(p.completed),
+          updatedAt: typeof p.updatedAt === 'number' ? p.updatedAt : Date.now(),
+        });
+        importedSessions++;
+      }
+    }
+
+    return { importedSessions, restoredStars };
   }
 }

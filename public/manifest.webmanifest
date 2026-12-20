@@ -1,0 +1,18 @@
+{
+  "name": "Paint Boost — Atelier de Pintura",
+  "short_name": "Paint Boost",
+  "description": "Colección multi-temática de pintar por números con 6 técnicas pictóricas reales y 5 niveles de dificultad.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#E9E0D0",
+  "theme_color": "#F5EFE4",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

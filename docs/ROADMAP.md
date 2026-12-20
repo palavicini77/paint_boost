@@ -103,6 +103,21 @@ Este documento rastrea el progreso real del proyecto por hitos. Cada vez que se 
 
 ---
 
+## Hito 4.8 — Cierre Gold de Fase 1 (Pulido Sensorial, Respaldo y PWA)
+**Estado:** Completado
+
+- [x] Doble clic / doble toque para zoom rápido inteligente, auto-avance dentro de la zona activa y micro-celebración al completar bloques (`zoneCompleted`).
+- [x] Respaldo y restauración completa del progreso en `.json` desde Ajustes.
+- [x] Banda sonora zen generativa opcional en Web Audio API (independiente de los efectos de pincel).
+- [x] Favicon SVG propio, metadatos Open Graph y manifiesto PWA instalable.
+- [x] Superficies físicas del lienzo sin pintar, micro-partículas y estelas diferenciadas por cada una de las 6 técnicas.
+- [x] Micro-animaciones táctiles (`swatchPop`, `colorCompleteGlow`, `sheetEnter`, `fadeLift`) respetando `prefers-reduced-motion`.
+- [x] Breve descripción editorial de cada obra en la miniatura guía, la portada y la Ficha de Obra.
+
+**Criterio de salida:** Fase 1 cerrada con acabado de galería, instalable como web app y lista para iniciar el desarrollo 3D.
+
+---
+
 ## Hito 5 — Fase 2: Modo *"Diorama Blanco"* (3D)
 **Estado:** Futuro
 
@@ -113,3 +128,15 @@ Este documento rastrea el progreso real del proyecto por hitos. Cada vez que se 
 - [ ] Conectar desbloqueos entre obras 2D completadas y sus equivalentes en 3D.
 
 **Criterio de salida:** prototipo jugable del modo *Diorama Blanco* manteniendo la identidad sensorial de la Fase 1.
+
+---
+
+## Hito 6 — Fase 3: Expansión de la Biblioteca 2D
+**Estado:** Futuro
+
+- [ ] Equilibrar la categoría **Arquitectura** incorporando nuevas obras icónicas (puentes, bibliotecas históricas, faros costeros, estaciones clásicas).
+- [ ] Ampliar subtemáticas de **Paisajes reales** (montañas, desiertos, costas nórdicas) y **Paisajes ficticios** (arquitectura surrealista, mundos nocturnos).
+- [ ] Añadir filtros/etiquetas por estilo pictórico y dificultad favorita dentro de la colección.
+- [ ] Evaluar descarga bajo demanda o paquetes temáticos para mantener tiempos de carga livianos al crecer el catálogo.
+
+**Criterio de salida:** biblioteca 2D equilibrada y ampliada con nuevas series temáticas sin degradar el rendimiento de carga.

@@ -50,6 +50,7 @@ export class PaintController {
   private lastPinchDistance = 0;
   private lastPinchMid: ActivePointer | null = null;
   private pendingTouchPaint: PendingTouchPaint | null = null;
+  private lastIdleTap: { x: number; y: number; timeMs: number } | null = null;
 
   constructor(
     target: HTMLElement,
@@ -157,12 +158,34 @@ export class PaintController {
             this.getColorHex(meta.numberId),
             nowMs,
           );
+        } else if (alreadyPainted) {
+          this.handlePotentialDoubleTap(x, y, nowMs);
         }
+      } else if (isClick && painted) {
+        this.lastIdleTap = null;
       }
       return painted;
     }
 
+    if (isClick) {
+      this.handlePotentialDoubleTap(x, y, nowMs);
+    }
     return false;
+  }
+
+  private handlePotentialDoubleTap(x: number, y: number, nowMs: number): void {
+    const prev = this.lastIdleTap;
+    if (prev && nowMs - prev.timeMs <= 320 && Math.hypot(x - prev.x, y - prev.y) <= 26) {
+      this.lastIdleTap = null;
+      if (this.camera.relativeZoom < 2.1) {
+        const targetRel = Math.min(this.camera.maxRelativeZoom * 0.48, 3.4);
+        this.camera.zoomAtScreenPoint(this.camera.baseFitZoom * targetRel, x, y);
+      } else {
+        this.callbacks.onReframe();
+      }
+      return;
+    }
+    this.lastIdleTap = { x, y, timeMs: nowMs };
   }
 
   private paintInterpolated(from: ActivePointer, to: ActivePointer, nowMs: number): void {
@@ -365,6 +388,11 @@ export class PaintController {
         this.activeGesture = 'none';
         this.lastPinchDistance = 0;
         this.lastPinchMid = null;
+      }
+
+      if (this.activeGesture === 'pan') {
+        const nowMs = performance.now();
+        this.handlePotentialDoubleTap(pt.x, pt.y, nowMs);
       }
 
       if (this.activePointers.size === 0) {
