@@ -4,6 +4,14 @@ Todos los cambios notables de **Paint Boost** se documentarán en este archivo.
 
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto seguirá [Semantic Versioning](https://semver.org/lang/es/) a partir de su primera versión jugable.
 
+## [1.0.1] — Separación Tema del Atelier / Luz del cuadro y reflejo solo al completar
+
+### Changed
+- **Separado Tema del Atelier (`light` / `dark`) de Luz del cuadro (`noon` / `sunset` / `night` / `dawn`):**
+  - El botón Sol/Luna del menú y el toggle **Tema oscuro del Atelier** en Ajustes cambian únicamente la interfaz y el fondo del escritorio (`data-theme`).
+  - **Luz del cuadro** vive exclusivamente en el lienzo/postal y ya no altera el color de los botones ni menús del sitio.
+- **Reflejo de luz interactivo exclusivo de obra completada (`uInteractiveLight`):** desactivado el reflejo especular, la refracción dinámica, el brillo variable del oro y el parallax del ratón mientras se pinta para evitar distracciones; se encienden suavemente solo al llegar al 100%.
+
 ## [1.0.0] — Cierre Gold de Fase 1
 
 ### Added

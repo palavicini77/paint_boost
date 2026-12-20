@@ -1,5 +1,5 @@
 import type { PaintState } from '../core/state';
-import type { BuiltArtwork } from '../core/types';
+import type { BuiltArtwork, UiTheme } from '../core/types';
 import { getAtmosphere } from '../materials/atmospheres';
 import { PAINT_FRAGMENT_SHADER, SHARED_VERTEX_SHADER } from '../materials/shaders';
 import { getTechnique } from '../materials/techniques';
@@ -74,6 +74,7 @@ export class WebGL2PaintRenderer {
     time: WebGLUniformLocation | null;
     reducedMotion: WebGLUniformLocation | null;
     exportMode: WebGLUniformLocation | null;
+    interactiveLight: WebGLUniformLocation | null;
     technique: WebGLUniformLocation | null;
     deskColor: WebGLUniformLocation | null;
     paperColor: WebGLUniformLocation | null;
@@ -120,6 +121,7 @@ export class WebGL2PaintRenderer {
       time: gl.getUniformLocation(this.paintProgram, 'uTime'),
       reducedMotion: gl.getUniformLocation(this.paintProgram, 'uReducedMotion'),
       exportMode: gl.getUniformLocation(this.paintProgram, 'uExportMode'),
+      interactiveLight: gl.getUniformLocation(this.paintProgram, 'uInteractiveLight'),
       technique: gl.getUniformLocation(this.paintProgram, 'uTechnique'),
       deskColor: gl.getUniformLocation(this.paintProgram, 'uDeskColor'),
       paperColor: gl.getUniformLocation(this.paintProgram, 'uPaperColor'),
@@ -282,6 +284,7 @@ export class WebGL2PaintRenderer {
     pointerUv: readonly [number, number],
     timeSec: number,
     nowMs: number,
+    uiTheme: UiTheme = 'light',
   ): void {
     const gl = this.gl;
     if (!this.artTex || !this.idMapTex || !this.linesTex) return;
@@ -289,6 +292,8 @@ export class WebGL2PaintRenderer {
     this.syncStateTexture(state, nowMs);
     const atm = getAtmosphere(state.atmosphere);
     const tech = getTechnique(state.technique);
+    const deskRgb = uiTheme === 'dark' ? [0.075, 0.098, 0.165] : [0.915, 0.882, 0.824];
+    const interactiveLight = state.isCompleted && !state.timelapseActive ? 1.0 : 0.0;
 
     gl.bindVertexArray(this.vao);
     gl.disable(gl.BLEND);
@@ -310,8 +315,9 @@ export class WebGL2PaintRenderer {
     gl.uniform1f(this.paintUniforms.time, timeSec);
     gl.uniform1f(this.paintUniforms.reducedMotion, state.reducedMotion ? 1.0 : 0.0);
     gl.uniform1f(this.paintUniforms.exportMode, 0.0);
+    gl.uniform1f(this.paintUniforms.interactiveLight, interactiveLight);
     gl.uniform1i(this.paintUniforms.technique, tech.shaderIndex);
-    gl.uniform3f(this.paintUniforms.deskColor, atm.deskRgb[0], atm.deskRgb[1], atm.deskRgb[2]);
+    gl.uniform3f(this.paintUniforms.deskColor, deskRgb[0]!, deskRgb[1]!, deskRgb[2]!);
     gl.uniform3f(this.paintUniforms.paperColor, atm.paperRgb[0], atm.paperRgb[1], atm.paperRgb[2]);
     gl.uniform3f(this.paintUniforms.lineColor, atm.lineRgb[0], atm.lineRgb[1], atm.lineRgb[2]);
     gl.uniform3f(this.paintUniforms.atmTint, atm.tintRgb[0], atm.tintRgb[1], atm.tintRgb[2]);
@@ -383,6 +389,7 @@ export class WebGL2PaintRenderer {
       gl.uniform1f(this.paintUniforms.time, timeSec);
       gl.uniform1f(this.paintUniforms.reducedMotion, 1.0);
       gl.uniform1f(this.paintUniforms.exportMode, 1.0);
+      gl.uniform1f(this.paintUniforms.interactiveLight, 0.0);
       gl.uniform1i(this.paintUniforms.technique, tech.shaderIndex);
       gl.uniform3f(this.paintUniforms.deskColor, atm.deskRgb[0], atm.deskRgb[1], atm.deskRgb[2]);
       gl.uniform3f(this.paintUniforms.paperColor, atm.paperRgb[0], atm.paperRgb[1], atm.paperRgb[2]);

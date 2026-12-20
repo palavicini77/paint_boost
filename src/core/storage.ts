@@ -26,6 +26,7 @@ const VALID_ATMOSPHERES: ReadonlySet<string> = new Set(['noon', 'sunset', 'night
 export const DEFAULT_PREFERENCES: UserPreferences = {
   muted: false,
   ambientMusic: false,
+  uiTheme: 'light',
   reducedMotionOverride: null,
   highContrastNumbers: false,
   onboardingDismissed: false,
@@ -127,6 +128,10 @@ export class StorageService {
           typeof parsed.ambientMusic === 'boolean'
             ? parsed.ambientMusic
             : DEFAULT_PREFERENCES.ambientMusic,
+        uiTheme:
+          parsed.uiTheme === 'dark' || parsed.uiTheme === 'light'
+            ? parsed.uiTheme
+            : DEFAULT_PREFERENCES.uiTheme,
         reducedMotionOverride:
           typeof parsed.reducedMotionOverride === 'boolean' || parsed.reducedMotionOverride === null
             ? parsed.reducedMotionOverride
@@ -411,6 +416,10 @@ export class StorageService {
           typeof parsed.prefs.ambientMusic === 'boolean'
             ? parsed.prefs.ambientMusic
             : DEFAULT_PREFERENCES.ambientMusic,
+        uiTheme:
+          parsed.prefs.uiTheme === 'dark' || parsed.prefs.uiTheme === 'light'
+            ? parsed.prefs.uiTheme
+            : DEFAULT_PREFERENCES.uiTheme,
         reducedMotionOverride:
           typeof parsed.prefs.reducedMotionOverride === 'boolean' ||
           parsed.prefs.reducedMotionOverride === null

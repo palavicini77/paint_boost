@@ -208,8 +208,9 @@ export class AmbientOverlay {
     const isNight = state.atmosphere === 'night';
     const isSunset = state.atmosphere === 'sunset';
     const zoomScale = Math.max(0.55, Math.min(1.8, camera.relativeZoom));
-    const px = reduced ? 0 : (pointerNorm[0] - 0.5) * 0.012;
-    const py = reduced ? 0 : (pointerNorm[1] - 0.5) * 0.012;
+    const interactive = state.isCompleted && !reduced;
+    const px = interactive ? (pointerNorm[0] - 0.5) * 0.012 : 0;
+    const py = interactive ? (pointerNorm[1] - 0.5) * 0.012 : 0;
 
     const villageAwake = state.isAmbientAwake('village') || state.isCompleted;
     const foliageAwake = state.isAmbientAwake('foliage') || state.isCompleted;

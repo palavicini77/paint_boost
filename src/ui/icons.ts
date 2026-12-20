@@ -28,6 +28,7 @@ export const ICONS = {
   nextColor: `${SVG_OPEN}<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>${SVG_CLOSE}`,
   home: `${SVG_OPEN}<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>${SVG_CLOSE}`,
   arrowRight: `${SVG_OPEN}<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>${SVG_CLOSE}`,
+  moon: `${SVG_OPEN}<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/>${SVG_CLOSE}`,
 } as const;
 
 export type IconName = keyof typeof ICONS;

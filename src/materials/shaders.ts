@@ -27,6 +27,7 @@ uniform vec2 uPointerUv;
 uniform float uTime;
 uniform float uReducedMotion;
 uniform float uExportMode;
+uniform float uInteractiveLight; // 0.0 mientras se pinta, 1.0 solo al completar la obra
 uniform int uTechnique; // 0: watercolor, 1: impasto, 2: stained_glass, 3: kintsugi, 4: chalk_dark, 5: pointillism
 
 // Horas del Sol
@@ -122,9 +123,10 @@ vec3 applyTechniqueFinish(
   float lineAlpha,
   float ambientAwake
 ) {
-  vec2 lightVec = uPointerUv - uv;
+  vec2 effectivePointer = mix(vec2(0.5, 0.35), uPointerUv, uInteractiveLight);
+  vec2 lightVec = effectivePointer - uv;
   float pointerDist = length(lightVec);
-  float softSpec = exp(-pointerDist * pointerDist * 12.0);
+  float softSpec = uInteractiveLight * exp(-pointerDist * pointerDist * 12.0);
   float alive = ambientAwake * (1.0 - uReducedMotion);
 
   if (uTechnique == 0) {
@@ -154,31 +156,35 @@ vec3 applyTechniqueFinish(
     float lx = sampleLuma(uv + vec2(eps, 0.0)) - sampleLuma(uv - vec2(eps, 0.0));
     float ly = sampleLuma(uv + vec2(0.0, eps)) - sampleLuma(uv - vec2(0.0, eps));
     vec3 normal = normalize(vec3(-lx * 5.2 - (strokeRidge - 0.5) * 0.36, -ly * 5.2, 1.0));
-    vec3 lightDir = normalize(vec3(lightVec.x * 1.8 + 0.35, lightVec.y * 1.8 - 0.45, 0.85));
+    vec3 lightDir = normalize(mix(
+      vec3(0.35, -0.45, 0.85),
+      vec3(lightVec.x * 1.8 + 0.35, lightVec.y * 1.8 - 0.45, 0.85),
+      uInteractiveLight
+    ));
     vec3 halfVec = normalize(lightDir + vec3(0.0, 0.0, 1.0));
 
     float diff = clamp(dot(normal, lightDir), 0.0, 1.0);
-    float spec = pow(clamp(dot(normal, halfVec), 0.0, 1.0), 26.0);
+    float spec = pow(clamp(dot(normal, halfVec), 0.0, 1.0), 26.0) * mix(0.45, 1.0, uInteractiveLight);
     float canvasWeave =
       sin(uv.x * 620.0 * uArtworkAspect) * sin(uv.y * 620.0) * 0.018;
 
     vec3 col = boostSaturation(artColor, 1.18) * (0.86 + diff * 0.25 + canvasWeave);
-    col += vec3(1.0, 0.96, 0.88) * (spec * 0.28 + softSpec * 0.05);
+    col += vec3(1.0, 0.96, 0.88) * (spec * 0.26 + softSpec * 0.05);
     return col;
   }
 
   if (uTechnique == 2) {
     // 2: Vitral / Mosaico de vidrio translúcido con bisel
-    vec2 refractUv = uv + (lightVec * 0.004) + (vec2(hash21(vec2(float(regionId), 2.0)), hash21(vec2(float(regionId), 9.0))) - 0.5) * 0.005;
+    vec2 refractUv = uv + (lightVec * 0.004 * uInteractiveLight) + (vec2(hash21(vec2(float(regionId), 2.0)), hash21(vec2(float(regionId), 9.0))) - 0.5) * 0.005;
     vec3 glassRaw = texture(uArtTex, clamp(refractUv, 0.0, 1.0)).rgb;
     vec3 col = boostSaturation(glassRaw, 1.24) * 1.08;
 
     // Gradiente de luz interna y bisel brillante en bordes de cada tesela.
     float bevel = smoothstep(0.02, 0.55, lineAlpha);
     float innerWave = valueNoise(uv * 32.0 + float(regionId) * 0.77);
-    col *= mix(0.92, 1.16, innerWave * 0.65 + softSpec * 0.35);
-    float glintBand = sin((uv.x * 12.0 - uv.y * 8.0) + (uPointerUv.x - uPointerUv.y) * 6.0);
-    float glint = pow(max(0.0, glintBand * 0.5 + 0.5), 10.0) * 0.14;
+    col *= mix(0.92, 1.14, innerWave * 0.7 + softSpec * 0.3);
+    float glintBand = sin((uv.x * 12.0 - uv.y * 8.0) + (effectivePointer.x - effectivePointer.y) * 6.0 * uInteractiveLight);
+    float glint = uInteractiveLight * pow(max(0.0, glintBand * 0.5 + 0.5), 10.0) * 0.14;
     col += vec3(0.94, 0.98, 1.0) * (glint + bevel * 0.12);
     return col;
   }
@@ -410,7 +416,8 @@ void main() {
       lineStrength = mix(0.58, 0.90, paintCoverage);
     } else if (uTechnique == 3) {
       // Kintsugi: contornos de tinta fina que se transforman en pan de oro brillante al pintarse.
-      float goldSheen = 0.55 + 0.45 * sin(clampedUv.x * 28.0 + clampedUv.y * 19.0 + (uPointerUv.x - uPointerUv.y) * 8.0);
+      float goldPhase = (uPointerUv.x - uPointerUv.y) * 8.0 * uInteractiveLight;
+      float goldSheen = 0.55 + 0.45 * sin(clampedUv.x * 28.0 + clampedUv.y * 19.0 + goldPhase);
       vec3 kintsugiGold = mix(vec3(0.76, 0.55, 0.18), vec3(1.0, 0.89, 0.52), goldSheen);
       lineCol = mix(vec3(0.24, 0.21, 0.17), kintsugiGold, paintCoverage);
       lineStrength = mix(0.46, 0.88, paintCoverage);

@@ -8,6 +8,7 @@ import type {
   AtmosphereId,
   DifficultyLevel,
   PaintingTechnique,
+  UiTheme,
   UserPreferences,
 } from './core/types';
 import { AmbientOverlay } from './engine/ambientOverlay';
@@ -94,7 +95,7 @@ async function bootstrap(): Promise<void> {
   if (!canUseAtmosphere(prefs.lastAtmosphere)) {
     prefs = { ...prefs, lastAtmosphere: 'noon' };
   }
-  document.documentElement.dataset.atmosphere = prefs.lastAtmosphere;
+  document.documentElement.dataset.theme = prefs.uiTheme;
 
   const sound = new SoundEngine();
   sound.setMuted(prefs.muted);
@@ -168,6 +169,9 @@ async function bootstrap(): Promise<void> {
     if (partial.muted !== undefined) {
       sound.setMuted(partial.muted);
     }
+    if (partial.uiTheme !== undefined) {
+      document.documentElement.dataset.theme = partial.uiTheme;
+    }
     if (partial.ambientMusic !== undefined) {
       sound.unlock();
       sound.setAmbientMusicEnabled(partial.ambientMusic);
@@ -192,7 +196,7 @@ async function bootstrap(): Promise<void> {
         const result = storage.importBackupJson(raw);
         prefs = storage.loadPreferences();
         unlocks = storage.loadUnlocks();
-        document.documentElement.dataset.atmosphere = prefs.lastAtmosphere;
+        document.documentElement.dataset.theme = prefs.uiTheme;
         sound.setMuted(prefs.muted);
         sound.setAmbientMusicEnabled(prefs.ambientMusic);
         hud?.updateUnlocks(unlocks);
@@ -219,10 +223,15 @@ async function bootstrap(): Promise<void> {
     return muted;
   };
 
+  const toggleTheme = (): UiTheme => {
+    const next: UiTheme = prefs.uiTheme === 'dark' ? 'light' : 'dark';
+    updatePreferences({ uiTheme: next });
+    return next;
+  };
+
   const selectAtmosphere = (atmosphere: AtmosphereId): void => {
     if (!canUseAtmosphere(atmosphere)) return;
     updatePreferences({ lastAtmosphere: atmosphere });
-    document.documentElement.dataset.atmosphere = atmosphere;
     state?.setAtmosphere(atmosphere);
     homeScreen.syncState(unlocks, prefs, state);
   };
@@ -232,7 +241,7 @@ async function bootstrap(): Promise<void> {
     storage.saveUnlocks(unlocks);
     hud?.updateUnlocks(unlocks);
     homeScreen.syncState(unlocks, prefs, state);
-    hud?.showToast('Vista previa de Horas del Sol activada');
+    hud?.showToast('Vista previa de Luz del cuadro activada');
   };
 
   const triggerCompass = (): void => {
@@ -574,8 +583,7 @@ async function bootstrap(): Promise<void> {
       homeScreen.close();
       handleResize();
     },
-    onSelectAtmosphere: selectAtmosphere,
-    onUnlockPreviewAtmospheres: unlockPreviewAtmospheres,
+    onToggleTheme: toggleTheme,
     onToggleMute: toggleMute,
     onUpdatePreferences: updatePreferences,
     onExportBackup: exportBackup,
@@ -601,7 +609,7 @@ async function bootstrap(): Promise<void> {
       timelapse?.update(nowMs);
       camera.update(rawDtSec, state.reducedMotion);
 
-      renderer.render(state, camera, controller?.pointerUv ?? [0.5, 0.5], simTimeSec, nowMs);
+      renderer.render(state, camera, controller?.pointerUv ?? [0.5, 0.5], simTimeSec, nowMs, prefs.uiTheme);
       ambient.render(state, camera, controller?.pointerNorm ?? [0.5, 0.5], simTimeSec, nowMs);
       overlay.render(state, camera, compass, nowMs);
       hud?.updateViewportIndicator(camera.getVisibleArtworkRect());

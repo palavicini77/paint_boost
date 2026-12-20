@@ -4,13 +4,12 @@ import type { StorageService } from '../core/storage';
 import type {
   ArtworkCategoryGroup,
   ArtworkSummary,
-  AtmosphereId,
   DifficultyLevel,
   PaintingTechnique,
+  UiTheme,
   UnlockData,
   UserPreferences,
 } from '../core/types';
-import { ATMOSPHERES } from '../materials/atmospheres';
 import { DIFFICULTIES, getDifficulty } from '../materials/difficulties';
 import {
   BASE_TECHNIQUES,
@@ -31,8 +30,7 @@ export interface HomeScreenCallbacks {
     technique: PaintingTechnique,
   ) => void;
   readonly onResumeActiveCanvas: () => void;
-  readonly onSelectAtmosphere: (atmosphere: AtmosphereId) => void;
-  readonly onUnlockPreviewAtmospheres: () => void;
+  readonly onToggleTheme: () => UiTheme;
   readonly onToggleMute: () => boolean;
   readonly onUpdatePreferences: (partial: Partial<UserPreferences>) => void;
   readonly onExportBackup: () => void;
@@ -67,15 +65,12 @@ export class HomeScreen {
   private readonly navTabBtns = new Map<HomeTab, HTMLButtonElement>();
   private readonly resumeNavBtn: HTMLButtonElement;
   private readonly starsNavBtn: HTMLButtonElement;
-  private readonly atmNavBtn: HTMLButtonElement;
+  private readonly themeNavBtn: HTMLButtonElement;
   private readonly muteNavBtn: HTMLButtonElement;
   private readonly settingsNavBtn: HTMLButtonElement;
 
-  private readonly atmPopover: HTMLDivElement;
-  private readonly atmCards = new Map<AtmosphereId, HTMLButtonElement>();
-  private readonly atmUnlockNote: HTMLDivElement;
-
   private readonly settingsPopover: HTMLDivElement;
+  private readonly themeCheckbox: HTMLInputElement;
   private readonly musicCheckbox: HTMLInputElement;
   private readonly rmCheckbox: HTMLInputElement;
   private readonly hcCheckbox: HTMLInputElement;
@@ -163,16 +158,15 @@ export class HomeScreen {
     this.starsNavBtn.title = 'Ver medallero de Logros';
     this.starsNavBtn.addEventListener('click', () => this.switchTab('achievements'));
 
-    this.atmNavBtn = document.createElement('button');
-    this.atmNavBtn.type = 'button';
-    this.atmNavBtn.className = 'icon-btn';
-    this.atmNavBtn.title = 'Horas del Sol (atmósfera)';
-    this.atmNavBtn.setAttribute('aria-label', 'Horas del Sol');
-    this.atmNavBtn.innerHTML = ICONS.sun;
-    this.atmNavBtn.addEventListener('click', () => {
-      const willOpen = this.atmPopover.hidden;
-      this.closePopovers();
-      this.atmPopover.hidden = !willOpen;
+    this.themeNavBtn = document.createElement('button');
+    this.themeNavBtn.type = 'button';
+    this.themeNavBtn.className = 'icon-btn';
+    this.themeNavBtn.title = 'Cambiar tema claro / oscuro';
+    this.themeNavBtn.setAttribute('aria-label', 'Cambiar tema claro u oscuro');
+    this.themeNavBtn.innerHTML = ICONS.moon;
+    this.themeNavBtn.addEventListener('click', () => {
+      const next = this.callbacks.onToggleTheme();
+      this.syncThemeIcon(next);
     });
 
     this.muteNavBtn = document.createElement('button');
@@ -199,72 +193,11 @@ export class HomeScreen {
     navActions.append(
       this.resumeNavBtn,
       this.starsNavBtn,
-      this.atmNavBtn,
+      this.themeNavBtn,
       this.muteNavBtn,
       this.settingsNavBtn,
     );
     nav.append(brand, navTabs, navActions);
-
-    // Popover Horas del Sol (en vivo sobre la portada)
-    this.atmPopover = document.createElement('div');
-    this.atmPopover.className = 'hud-card home-popover';
-    this.atmPopover.hidden = true;
-    const atmHeader = document.createElement('div');
-    atmHeader.className = 'popover-header';
-    const atmTitle = document.createElement('span');
-    atmTitle.textContent = 'Horas del Sol';
-    const atmClose = document.createElement('button');
-    atmClose.type = 'button';
-    atmClose.className = 'ctrl-btn';
-    atmClose.textContent = '×';
-    atmClose.addEventListener('click', () => {
-      this.atmPopover.hidden = true;
-    });
-    atmHeader.append(atmTitle, atmClose);
-
-    const atmGrid = document.createElement('div');
-    atmGrid.className = 'atm-grid';
-    for (const atm of ATMOSPHERES) {
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'atm-card';
-      const sw = document.createElement('span');
-      sw.className = 'atm-swatch';
-      sw.style.background =
-        atm.id === 'night'
-          ? 'linear-gradient(135deg, #16203a, #32446d 65%, #e5b85b)'
-          : atm.id === 'sunset'
-            ? 'linear-gradient(135deg, #d8734a, #f2b079)'
-            : atm.id === 'dawn'
-              ? 'linear-gradient(135deg, #c598b8, #f4dce7)'
-              : 'linear-gradient(135deg, #1e6fa8, #6bb5cf 70%, #f8f4ec)';
-      const name = document.createElement('span');
-      name.className = 'atm-name';
-      name.textContent = atm.shortName;
-      const desc = document.createElement('span');
-      desc.className = 'atm-desc';
-      desc.textContent = atm.description;
-      card.append(sw, name, desc);
-      card.addEventListener('click', () => {
-        this.callbacks.onSelectAtmosphere(atm.id);
-      });
-      atmGrid.append(card);
-      this.atmCards.set(atm.id, card);
-    }
-
-    this.atmUnlockNote = document.createElement('div');
-    this.atmUnlockNote.className = 'unlock-note';
-    const noteText = document.createElement('span');
-    noteText.textContent = 'Completa cualquier obra para desbloquear todas las atmósferas.';
-    const previewBtn = document.createElement('button');
-    previewBtn.type = 'button';
-    previewBtn.className = 'ctrl-btn is-primary';
-    previewBtn.textContent = 'Activar vista previa';
-    previewBtn.addEventListener('click', () => {
-      this.callbacks.onUnlockPreviewAtmospheres();
-    });
-    this.atmUnlockNote.append(noteText, previewBtn);
-    this.atmPopover.append(atmHeader, atmGrid, this.atmUnlockNote);
 
     // Popover Ajustes
     this.settingsPopover = document.createElement('div');
@@ -282,6 +215,19 @@ export class HomeScreen {
       this.settingsPopover.hidden = true;
     });
     setHeader.append(setTitle, setClose);
+
+    const themeRow = document.createElement('label');
+    themeRow.className = 'setting-row';
+    const themeText = document.createElement('span');
+    themeText.textContent = 'Tema oscuro del Atelier';
+    this.themeCheckbox = document.createElement('input');
+    this.themeCheckbox.type = 'checkbox';
+    this.themeCheckbox.addEventListener('change', () => {
+      this.callbacks.onUpdatePreferences({
+        uiTheme: this.themeCheckbox.checked ? 'dark' : 'light',
+      });
+    });
+    themeRow.append(themeText, this.themeCheckbox);
 
     const musicRow = document.createElement('label');
     musicRow.className = 'setting-row';
@@ -346,7 +292,7 @@ export class HomeScreen {
     importBtn.addEventListener('click', () => importInput.click());
     backupRow.append(exportBtn, importBtn, importInput);
 
-    this.settingsPopover.append(setHeader, musicRow, rmRow, hcRow, autoSaveNote, backupRow);
+    this.settingsPopover.append(setHeader, themeRow, musicRow, rmRow, hcRow, autoSaveNote, backupRow);
 
     // Contenido desplazable principal
     this.contentEl = document.createElement('main');
@@ -367,7 +313,7 @@ export class HomeScreen {
       }
     });
 
-    this.screenEl.append(nav, this.atmPopover, this.settingsPopover, this.contentEl, this.sheetBackdrop);
+    this.screenEl.append(nav, this.settingsPopover, this.contentEl, this.sheetBackdrop);
     this.root.append(this.screenEl);
   }
 
@@ -402,7 +348,7 @@ export class HomeScreen {
       this.closeSheet();
       return true;
     }
-    if (!this.atmPopover.hidden || !this.settingsPopover.hidden) {
+    if (!this.settingsPopover.hidden) {
       this.closePopovers();
       return true;
     }
@@ -430,8 +376,15 @@ export class HomeScreen {
   }
 
   private closePopovers(): void {
-    this.atmPopover.hidden = true;
     this.settingsPopover.hidden = true;
+  }
+
+  private syncThemeIcon(theme: UiTheme): void {
+    const isDark = theme === 'dark';
+    this.themeNavBtn.innerHTML = isDark ? ICONS.sun : ICONS.moon;
+    this.themeNavBtn.title = isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro';
+    this.themeNavBtn.setAttribute('aria-label', this.themeNavBtn.title);
+    this.themeNavBtn.classList.toggle('is-active', isDark);
   }
 
   private switchTab(tab: HomeTab): void {
@@ -489,6 +442,8 @@ export class HomeScreen {
 
     if (this.prefs) {
       this.syncMuteIcon(this.prefs.muted);
+      this.syncThemeIcon(this.prefs.uiTheme);
+      this.themeCheckbox.checked = this.prefs.uiTheme === 'dark';
       this.musicCheckbox.checked = this.prefs.ambientMusic;
       this.rmCheckbox.checked = Boolean(
         this.prefs.reducedMotionOverride ??
@@ -496,18 +451,6 @@ export class HomeScreen {
             window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
       );
       this.hcCheckbox.checked = this.prefs.highContrastNumbers;
-    }
-
-    const activeAtm = this.prefs?.lastAtmosphere ?? 'noon';
-    const unlockedAll = Boolean(this.unlocks?.sunHoursUnlocked || this.unlocks?.previewUnlocked);
-    this.atmUnlockNote.hidden = unlockedAll;
-    this.atmNavBtn.classList.toggle('is-active', activeAtm !== 'noon');
-
-    for (const atm of ATMOSPHERES) {
-      const card = this.atmCards.get(atm.id);
-      if (!card) continue;
-      card.classList.toggle('is-active', atm.id === activeAtm);
-      card.disabled = atm.id !== 'noon' && !unlockedAll;
     }
   }
 

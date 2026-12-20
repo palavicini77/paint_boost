@@ -3,9 +3,9 @@ import type { AtmosphereDef, AtmosphereId } from '../core/types';
 export const ATMOSPHERES: ReadonlyArray<AtmosphereDef> = [
   {
     id: 'noon',
-    name: 'Mediodía en el Egeo',
-    shortName: 'Mediodía',
-    description: 'Cal luminosa, sombras azul cobalto y mar turquesa.',
+    name: 'Luz natural',
+    shortName: 'Natural',
+    description: 'Colores fieles a la pintura original sin filtro de luz.',
     uiTheme: 'light',
     previewHex: '#1E6FA8',
     deskRgb: [0.915, 0.882, 0.824],
@@ -16,9 +16,9 @@ export const ATMOSPHERES: ReadonlyArray<AtmosphereDef> = [
   },
   {
     id: 'sunset',
-    name: 'Atardecer Terracota',
+    name: 'Atardecer cálido',
     shortName: 'Atardecer',
-    description: 'Luz rasante ámbar y coral con sombras malva cálidas.',
+    description: 'Luz rasante ámbar y coral sobre la escena.',
     uiTheme: 'light',
     previewHex: '#D8734A',
     deskRgb: [0.89, 0.78, 0.69],
@@ -29,9 +29,9 @@ export const ATMOSPHERES: ReadonlyArray<AtmosphereDef> = [
   },
   {
     id: 'night',
-    name: 'Noche de Faroles',
+    name: 'Luz nocturna',
     shortName: 'Noche',
-    description: 'Índigo profundo donde faroles y pan de oro resplandecen.',
+    description: 'Tono azulado de noche donde brillan los destellos dorados.',
     uiTheme: 'dark',
     previewHex: '#1C2B4D',
     deskRgb: [0.075, 0.098, 0.165],
@@ -42,9 +42,9 @@ export const ATMOSPHERES: ReadonlyArray<AtmosphereDef> = [
   },
   {
     id: 'dawn',
-    name: 'Alba Pastel',
+    name: 'Alba pastel',
     shortName: 'Alba',
-    description: 'Bruma marina rosada con tonos lavanda y cal serena.',
+    description: 'Luz suave rosada y lavanda de primera hora.',
     uiTheme: 'light',
     previewHex: '#C598B8',
     deskRgb: [0.91, 0.86, 0.87],

@@ -114,6 +114,7 @@ export class HudController {
   private readonly atmUnlockNote: HTMLDivElement;
 
   private readonly settingsPopover: HTMLDivElement;
+  private readonly themeCheckbox: HTMLInputElement;
   private readonly ambientMusicCheckbox: HTMLInputElement;
   private readonly reducedMotionCheckbox: HTMLInputElement;
   private readonly highContrastCheckbox: HTMLInputElement;
@@ -279,7 +280,7 @@ export class HudController {
     const reframeBtn = this.makeIconBtn('reframe', 'Ver cuadro completo (R)', () => {
       this.callbacks.onReframe();
     });
-    this.atmosphereBtn = this.makeIconBtn('sun', 'Horas del Sol (atmósferas)', () => {
+    this.atmosphereBtn = this.makeIconBtn('sun', 'Luz del cuadro (filtro de iluminación)', () => {
       this.togglePopover(this.atmPopover, this.settingsPopover);
     });
     this.settingsBtn = this.makeIconBtn('sliders', 'Accesibilidad y ajustes', () => {
@@ -451,11 +452,15 @@ export class HudController {
     const atmHeader = document.createElement('div');
     atmHeader.className = 'popover-header';
     const atmTitle = document.createElement('span');
-    atmTitle.textContent = 'Horas del Sol';
+    atmTitle.textContent = 'Luz del cuadro';
     const atmClose = this.makeBtn('×', 'Cerrar', () => {
       this.atmPopover.hidden = true;
     });
     atmHeader.append(atmTitle, atmClose);
+
+    const atmLead = document.createElement('div');
+    atmLead.className = 'unlock-note';
+    atmLead.textContent = 'Iluminación sobre la pintura y postal (no cambia el tema del sitio).';
 
     const atmGrid = document.createElement('div');
     atmGrid.className = 'atm-grid';
@@ -490,13 +495,13 @@ export class HudController {
     this.atmUnlockNote = document.createElement('div');
     this.atmUnlockNote.className = 'unlock-note';
     const noteText = document.createElement('span');
-    noteText.textContent = 'Completa cualquier obra para desbloquear todas las atmósferas.';
+    noteText.textContent = 'Completa cualquier obra para desbloquear todas las luces de galería.';
     const previewBtn = this.makeBtn('Activar vista previa', 'Probar todas ahora', () => {
       this.callbacks.onUnlockPreviewAtmospheres();
     });
     previewBtn.classList.add('is-primary');
     this.atmUnlockNote.append(noteText, previewBtn);
-    this.atmPopover.append(atmHeader, atmGrid, this.atmUnlockNote);
+    this.atmPopover.append(atmHeader, atmLead, atmGrid, this.atmUnlockNote);
 
     this.settingsPopover = document.createElement('div');
     this.settingsPopover.className = 'hud-card popover-panel hud-chrome';
@@ -509,6 +514,19 @@ export class HudController {
       this.settingsPopover.hidden = true;
     });
     setHeader.append(setTitle, setClose);
+
+    const themeRow = document.createElement('label');
+    themeRow.className = 'setting-row';
+    const themeText = document.createElement('span');
+    themeText.textContent = 'Tema oscuro del Atelier';
+    this.themeCheckbox = document.createElement('input');
+    this.themeCheckbox.type = 'checkbox';
+    this.themeCheckbox.addEventListener('change', () => {
+      this.callbacks.onUpdatePreferences({
+        uiTheme: this.themeCheckbox.checked ? 'dark' : 'light',
+      });
+    });
+    themeRow.append(themeText, this.themeCheckbox);
 
     const musicRow = document.createElement('label');
     musicRow.className = 'setting-row';
@@ -582,7 +600,7 @@ export class HudController {
     keysHint.textContent =
       'Doble clic zoom rápido · Alt+clic cuentagotas · N siguiente color · Z enmarcar · G guía · R cuadro completo · M audio · H ocultar';
 
-    this.settingsPopover.append(setHeader, musicRow, rmRow, hcRow, saveHint, backupRow, keysHint);
+    this.settingsPopover.append(setHeader, themeRow, musicRow, rmRow, hcRow, saveHint, backupRow, keysHint);
 
     // -----------------------------------------------------------------------
     // 5. Toast, banner de obra completada, timelapse y botón mostrar UI
@@ -608,7 +626,7 @@ export class HudController {
     const timelapseBtn = this.makeBtn('Timelapse', 'Reproducir el proceso completo', () => {
       this.callbacks.onReplayTimelapse();
     });
-    const hoursBtn = this.makeBtn('Horas del Sol', 'Cambiar la luz y atmósfera', () => {
+    const hoursBtn = this.makeBtn('Luz del cuadro', 'Cambiar la iluminación de la pintura', () => {
       this.togglePopover(this.atmPopover, this.settingsPopover);
     });
     this.exportBtn = this.makeBtn('Guardar postal', 'Descargar PNG sin interfaz', () => {
@@ -775,6 +793,7 @@ export class HudController {
   }
 
   syncPreferences(prefs: UserPreferences): void {
+    this.themeCheckbox.checked = prefs.uiTheme === 'dark';
     this.ambientMusicCheckbox.checked = prefs.ambientMusic;
     this.reducedMotionCheckbox.checked = this.state.reducedMotion;
     this.highContrastCheckbox.checked = prefs.highContrastNumbers;
@@ -1126,7 +1145,6 @@ export class HudController {
 
   private syncAtmosphereUI(): void {
     const atmId = this.state.atmosphere;
-    document.documentElement.dataset.atmosphere = atmId;
 
     const unlockedAll = this.unlocks.sunHoursUnlocked || this.unlocks.previewUnlocked;
     this.atmUnlockNote.hidden = unlockedAll;

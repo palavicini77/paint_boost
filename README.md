@@ -57,7 +57,7 @@ Además, cada escena cuenta con **5 niveles de dificultad** pre-generados que co
 - **Pantalla inicial editorial (*El Salón del Atelier*):** menú a pantalla completa con barra superior minimalista (**Inicio · Colección · Logros**), portada protagonista para retomar en 1 clic tu obra en curso, carga diferida de WebGL2 (apertura instantánea) y **Ficha de Obra** en 2 pasos (Dificultad + Técnica) para mantener el catálogo limpio y aireado.
 - **Panel de Logros:** accesible desde la barra superior del menú y del lienzo (`★ X/30`). Agrupa por temática las **5 estrellas de dificultad** y los **6 sellos de técnica** de cada obra.
 - **Guardado automático:** todo el avance se guarda automáticamente en `localStorage` (`paint_boost:v3:progress:*`), con migración automática de obras completadas previamente.
-- **Horas del Sol:** 4 atmósferas (*Mediodía*, *Atardecer*, *Noche*, *Alba*) aplicables sobre cualquier técnica y reflejadas en la postal PNG exportada.
+- **Tema del Atelier vs. Luz del cuadro:** el tema de la interfaz (**Claro / Oscuro**) es independiente de la **Luz del cuadro** (*Natural*, *Atardecer*, *Noche*, *Alba*), que ilumina únicamente la pintura y la postal PNG. El reflejo interactivo de luz y parallax del cursor se mantienen quietos mientras pintas y se activan solo al completar la obra.
 
 ## Stack tecnológico planeado
 

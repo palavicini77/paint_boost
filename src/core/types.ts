@@ -26,6 +26,8 @@ export type ArtworkCategoryGroup = 'paisajes-reales' | 'paisajes-ficticios' | 'a
 
 export type AtmosphereId = 'noon' | 'sunset' | 'night' | 'dawn';
 
+export type UiTheme = 'light' | 'dark';
+
 export interface TechniqueDef {
   readonly id: PaintingTechnique;
   readonly shaderIndex: number;
@@ -73,6 +75,7 @@ export interface CompassTarget {
 export interface UserPreferences {
   readonly muted: boolean;
   readonly ambientMusic: boolean;
+  readonly uiTheme: UiTheme;
   readonly reducedMotionOverride: boolean | null;
   readonly highContrastNumbers: boolean;
   readonly onboardingDismissed: boolean;
