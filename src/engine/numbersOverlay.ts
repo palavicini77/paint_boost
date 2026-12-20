@@ -1,5 +1,6 @@
 import type { PaintState } from '../core/state';
 import type { Camera2D } from './camera';
+import { computeLayerParallax } from './parallax';
 
 interface TrailPoint {
   readonly x: number;
@@ -9,7 +10,8 @@ interface TrailPoint {
 }
 
 /**
- * Overlay 2D sincronizado para tipografía nítida de números y estela suave del pincel.
+ * Overlay 2D sincronizado para tipografía nítida de números de la capa activa
+ * (anclados con parallax exacto) y estela suave del pincel.
  */
 export class NumbersOverlay {
   private readonly canvas: HTMLCanvasElement;
@@ -50,27 +52,46 @@ export class NumbersOverlay {
     }
   }
 
-  render(state: PaintState, camera: Camera2D, nowMs: number): void {
+  clearTrail(): void {
+    this.trail.length = 0;
+  }
+
+  render(
+    state: PaintState,
+    camera: Camera2D,
+    pointerNorm: readonly [number, number],
+    nowMs: number,
+  ): void {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.cssWidth, this.cssHeight);
 
     const camZoom = camera.state.zoom;
     const activeNum = state.activeNumberId;
+    const activeLayer = state.activeLayer;
 
-    // 1. Números centrados en el punto interior garantizado de cada región.
-    if (state.hudVisible) {
+    // 1. Números únicamente de la capa activa (ocultos en timelapse o modo Admirar).
+    if (state.hudVisible && !state.timelapseActive && !state.isCompleted) {
+      const layerDef = state.artwork.layerByIndex.get(activeLayer);
+      const [px, py] = computeLayerParallax(
+        pointerNorm[0],
+        pointerNorm[1],
+        layerDef?.parallax ?? 0,
+        state.reducedMotion,
+      );
+
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
       for (const region of state.artwork.regions) {
+        if (region.layer !== activeLayer) continue;
+
         const progress = state.getRegionProgress(region.id, nowMs);
         if (progress >= 0.45) continue;
 
         const fadeByPaint = 1 - Math.min(1, progress / 0.42);
-        const screen = camera.artworkUvToScreen(region.labelU, region.labelV);
+        const screen = camera.artworkUvToScreen(region.labelU + px, region.labelV + py);
 
-        // Descartar rápidamente fuera de pantalla.
         if (
           screen.x < -40 ||
           screen.x > this.cssWidth + 40 ||
@@ -84,28 +105,27 @@ export class NumbersOverlay {
         const regionH = (region.bbox.maxV - region.bbox.minV) * camZoom;
         const minDim = Math.min(regionW, regionH);
 
-        // Atenuar inteligentemente si la celda se ve demasiado pequeña al alejar zoom.
         if (minDim < 12) continue;
         const zoomFade = Math.min(1, (minDim - 12) / 16);
 
         const isActive = region.numberId === activeNum;
-        const baseAlpha = isActive ? 0.96 : 0.46;
+        const baseAlpha = isActive ? 0.96 : 0.48;
         const alpha = baseAlpha * fadeByPaint * zoomFade;
         if (alpha <= 0.03) continue;
 
-        const fontSize = Math.max(11, Math.min(20, Math.round(minDim * 0.28 + 6)));
+        const fontSize = Math.max(10, Math.min(18, Math.round(minDim * 0.25 + 6)));
 
         ctx.save();
         ctx.globalAlpha = alpha;
 
         if (isActive) {
-          const haloRadius = fontSize * 0.78;
+          const haloRadius = fontSize * 0.8;
           ctx.beginPath();
           ctx.arc(screen.x, screen.y, haloRadius, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(255, 252, 245, 0.88)';
+          ctx.fillStyle = 'rgba(255, 252, 245, 0.9)';
           ctx.fill();
           ctx.lineWidth = 1.4;
-          ctx.strokeStyle = 'rgba(30, 111, 168, 0.55)';
+          ctx.strokeStyle = 'rgba(30, 111, 168, 0.58)';
           ctx.stroke();
         }
 
@@ -117,7 +137,7 @@ export class NumbersOverlay {
     }
 
     // 2. Estela sutil del pincel al arrastrar.
-    if (!state.reducedMotion && this.trail.length > 0) {
+    if (!state.reducedMotion && !state.timelapseActive && this.trail.length > 0) {
       const lifeMs = 340;
       while (this.trail.length > 0 && nowMs - (this.trail[0]?.bornMs ?? 0) > lifeMs) {
         this.trail.shift();
@@ -132,11 +152,11 @@ export class NumbersOverlay {
           const curr = this.trail[i];
           if (!prev || !curr) continue;
           const age = (nowMs - curr.bornMs) / lifeMs;
-          const alpha = Math.max(0, 1 - age) * 0.38;
+          const alpha = Math.max(0, 1 - age) * 0.36;
           if (alpha <= 0.01) continue;
           ctx.strokeStyle = curr.colorHex;
           ctx.globalAlpha = alpha;
-          ctx.lineWidth = Math.max(2, (1 - age) * 11);
+          ctx.lineWidth = Math.max(2, (1 - age) * 10);
           ctx.beginPath();
           ctx.moveTo(prev.x, prev.y);
           ctx.lineTo(curr.x, curr.y);

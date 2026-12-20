@@ -1,10 +1,22 @@
 import type { BuiltArtwork } from '../core/types';
 import type { PaintState } from '../core/state';
-import { PAINT_FRAGMENT_SHADER, PAINT_VERTEX_SHADER } from '../materials/shaders';
+import {
+  LAYER_FRAGMENT_SHADER,
+  PAPER_FRAGMENT_SHADER,
+  SHARED_VERTEX_SHADER,
+} from '../materials/shaders';
 import type { Camera2D } from './camera';
+import { computeLayerParallax } from './parallax';
 
 const STATE_TEX_WIDTH = 512;
-const STATE_TEX_HEIGHT = 2;
+const STATE_TEX_HEIGHT = 3;
+
+interface LayerGpuTextures {
+  readonly index: number;
+  readonly parallax: number;
+  readonly idMapTex: WebGLTexture;
+  readonly linesTex: WebGLTexture;
+}
 
 function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type);
@@ -51,30 +63,40 @@ function createProgram(
 export class WebGL2PaintRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly gl: WebGL2RenderingContext;
-  private readonly program: WebGLProgram;
+  private readonly paperProgram: WebGLProgram;
+  private readonly layerProgram: WebGLProgram;
   private readonly vao: WebGLVertexArrayObject;
-
-  private readonly idMapTex: WebGLTexture;
-  private readonly linesTex: WebGLTexture;
   private readonly stateTex: WebGLTexture;
   private readonly stateData: Float32Array;
+  private readonly layerTextures: LayerGpuTextures[] = [];
 
-  private readonly uniforms: {
+  private artworkAspect = 1.6;
+  private cssWidth = 1;
+  private cssHeight = 1;
+  private dpr = 1;
+
+  private readonly paperUniforms: {
+    viewport: WebGLUniformLocation | null;
+    artworkAspect: WebGLUniformLocation | null;
+    camera: WebGLUniformLocation | null;
+    exportMode: WebGLUniformLocation | null;
+  };
+
+  private readonly layerUniforms: {
     viewport: WebGLUniformLocation | null;
     artworkAspect: WebGLUniformLocation | null;
     camera: WebGLUniformLocation | null;
     pointerUv: WebGLUniformLocation | null;
+    parallaxOffset: WebGLUniformLocation | null;
     time: WebGLUniformLocation | null;
     reducedMotion: WebGLUniformLocation | null;
+    layerMode: WebGLUniformLocation | null;
+    layerIndex: WebGLUniformLocation | null;
     idMap: WebGLUniformLocation | null;
     linesTex: WebGLUniformLocation | null;
     regionState: WebGLUniformLocation | null;
     accentColors: WebGLUniformLocation | null;
   };
-
-  private cssWidth = 1;
-  private cssHeight = 1;
-  private dpr = 1;
 
   constructor(canvas: HTMLCanvasElement, artwork: BuiltArtwork) {
     this.canvas = canvas;
@@ -90,60 +112,36 @@ export class WebGL2PaintRenderer {
     }
     this.gl = gl;
 
-    this.program = createProgram(gl, PAINT_VERTEX_SHADER, PAINT_FRAGMENT_SHADER);
+    this.paperProgram = createProgram(gl, SHARED_VERTEX_SHADER, PAPER_FRAGMENT_SHADER);
+    this.layerProgram = createProgram(gl, SHARED_VERTEX_SHADER, LAYER_FRAGMENT_SHADER);
+
     const vao = gl.createVertexArray();
-    if (!vao) {
-      throw new Error('No se pudo crear VAO WebGL2.');
-    }
+    if (!vao) throw new Error('No se pudo crear VAO WebGL2.');
     this.vao = vao;
 
-    this.uniforms = {
-      viewport: gl.getUniformLocation(this.program, 'uViewport'),
-      artworkAspect: gl.getUniformLocation(this.program, 'uArtworkAspect'),
-      camera: gl.getUniformLocation(this.program, 'uCamera'),
-      pointerUv: gl.getUniformLocation(this.program, 'uPointerUv'),
-      time: gl.getUniformLocation(this.program, 'uTime'),
-      reducedMotion: gl.getUniformLocation(this.program, 'uReducedMotion'),
-      idMap: gl.getUniformLocation(this.program, 'uIdMap'),
-      linesTex: gl.getUniformLocation(this.program, 'uLinesTex'),
-      regionState: gl.getUniformLocation(this.program, 'uRegionState'),
-      accentColors: gl.getUniformLocation(this.program, 'uAccentColors'),
+    this.paperUniforms = {
+      viewport: gl.getUniformLocation(this.paperProgram, 'uViewport'),
+      artworkAspect: gl.getUniformLocation(this.paperProgram, 'uArtworkAspect'),
+      camera: gl.getUniformLocation(this.paperProgram, 'uCamera'),
+      exportMode: gl.getUniformLocation(this.paperProgram, 'uExportMode'),
     };
 
-    // Subir uIdMap (RGBA8, NEAREST obligatorio para evitar mezcla de IDs).
-    const idMapTex = gl.createTexture();
-    if (!idMapTex) throw new Error('No se pudo crear textura uIdMap.');
-    this.idMapTex = idMapTex;
-    gl.bindTexture(gl.TEXTURE_2D, this.idMapTex);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA8,
-      artwork.width,
-      artwork.height,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      artwork.idTextureData,
-    );
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.layerUniforms = {
+      viewport: gl.getUniformLocation(this.layerProgram, 'uViewport'),
+      artworkAspect: gl.getUniformLocation(this.layerProgram, 'uArtworkAspect'),
+      camera: gl.getUniformLocation(this.layerProgram, 'uCamera'),
+      pointerUv: gl.getUniformLocation(this.layerProgram, 'uPointerUv'),
+      parallaxOffset: gl.getUniformLocation(this.layerProgram, 'uParallaxOffset'),
+      time: gl.getUniformLocation(this.layerProgram, 'uTime'),
+      reducedMotion: gl.getUniformLocation(this.layerProgram, 'uReducedMotion'),
+      layerMode: gl.getUniformLocation(this.layerProgram, 'uLayerMode'),
+      layerIndex: gl.getUniformLocation(this.layerProgram, 'uLayerIndex'),
+      idMap: gl.getUniformLocation(this.layerProgram, 'uIdMap'),
+      linesTex: gl.getUniformLocation(this.layerProgram, 'uLinesTex'),
+      regionState: gl.getUniformLocation(this.layerProgram, 'uRegionState'),
+      accentColors: gl.getUniformLocation(this.layerProgram, 'uAccentColors'),
+    };
 
-    // Subir uLinesTex (RGBA8, LINEAR para trazos suaves en zoom).
-    const linesTex = gl.createTexture();
-    if (!linesTex) throw new Error('No se pudo crear textura uLinesTex.');
-    this.linesTex = linesTex;
-    gl.bindTexture(gl.TEXTURE_2D, this.linesTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, artwork.linesCanvas);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-
-    // Crear uRegionState (RGBA32F con NEAREST — soportado en WebGL2 core).
     this.stateData = new Float32Array(STATE_TEX_WIDTH * STATE_TEX_HEIGHT * 4);
     const stateTex = gl.createTexture();
     if (!stateTex) throw new Error('No se pudo crear textura uRegionState.');
@@ -165,7 +163,33 @@ export class WebGL2PaintRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
-    // Subir colores de acento por shaderType (0..7).
+    gl.useProgram(this.layerProgram);
+    gl.uniform1i(this.layerUniforms.idMap, 0);
+    gl.uniform1i(this.layerUniforms.linesTex, 1);
+    gl.uniform1i(this.layerUniforms.regionState, 2);
+
+    this.loadArtwork(artwork);
+  }
+
+  loadArtwork(artwork: BuiltArtwork): void {
+    const gl = this.gl;
+    this.clearLayerTextures();
+
+    this.artworkAspect = artwork.aspectRatio;
+    this.stateData.fill(0);
+    gl.bindTexture(gl.TEXTURE_2D, this.stateTex);
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      0,
+      0,
+      STATE_TEX_WIDTH,
+      STATE_TEX_HEIGHT,
+      gl.RGBA,
+      gl.FLOAT,
+      this.stateData,
+    );
+
     const accentArray = new Float32Array(8 * 3);
     for (const mat of artwork.palette) {
       const idx = Math.min(7, Math.max(0, mat.shaderType)) * 3;
@@ -174,12 +198,56 @@ export class WebGL2PaintRenderer {
       accentArray[idx + 2] = mat.accentRgb[2];
     }
 
-    gl.useProgram(this.program);
-    gl.uniform1i(this.uniforms.idMap, 0);
-    gl.uniform1i(this.uniforms.linesTex, 1);
-    gl.uniform1i(this.uniforms.regionState, 2);
-    gl.uniform1f(this.uniforms.artworkAspect, artwork.aspectRatio);
-    gl.uniform3fv(this.uniforms.accentColors, accentArray);
+    gl.useProgram(this.layerProgram);
+    gl.uniform1f(this.layerUniforms.artworkAspect, artwork.aspectRatio);
+    gl.uniform3fv(this.layerUniforms.accentColors, accentArray);
+
+    for (const layer of artwork.layers) {
+      const idMapTex = gl.createTexture();
+      if (!idMapTex) throw new Error(`No se pudo crear textura ID-Map para capa ${layer.index}.`);
+      gl.bindTexture(gl.TEXTURE_2D, idMapTex);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA8,
+        artwork.width,
+        artwork.height,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        layer.idTextureData,
+      );
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+      const linesTex = gl.createTexture();
+      if (!linesTex) throw new Error(`No se pudo crear textura de líneas para capa ${layer.index}.`);
+      gl.bindTexture(gl.TEXTURE_2D, linesTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, layer.linesCanvas);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+      this.layerTextures.push({
+        index: layer.index,
+        parallax: layer.parallax,
+        idMapTex,
+        linesTex,
+      });
+    }
+  }
+
+  private clearLayerTextures(): void {
+    const gl = this.gl;
+    for (const tex of this.layerTextures) {
+      gl.deleteTexture(tex.idMapTex);
+      gl.deleteTexture(tex.linesTex);
+    }
+    this.layerTextures.length = 0;
   }
 
   resize(width: number, height: number): void {
@@ -196,47 +264,215 @@ export class WebGL2PaintRenderer {
     this.gl.viewport(0, 0, targetW, targetH);
   }
 
+  private syncStateTexture(state: PaintState, nowMs: number): void {
+    const gl = this.gl;
+    if (!state.hasActiveAnimations(nowMs)) return;
+    state.writeStateTexture(this.stateData, STATE_TEX_WIDTH, nowMs);
+    gl.bindTexture(gl.TEXTURE_2D, this.stateTex);
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      0,
+      0,
+      STATE_TEX_WIDTH,
+      STATE_TEX_HEIGHT,
+      gl.RGBA,
+      gl.FLOAT,
+      this.stateData,
+    );
+  }
+
   render(
     state: PaintState,
     camera: Camera2D,
     pointerUv: readonly [number, number],
+    pointerNorm: readonly [number, number],
     timeSec: number,
     nowMs: number,
   ): void {
     const gl = this.gl;
+    this.syncStateTexture(state, nowMs);
 
-    if (state.hasActiveAnimations(nowMs)) {
-      state.writeStateTexture(this.stateData, STATE_TEX_WIDTH, nowMs);
-      gl.bindTexture(gl.TEXTURE_2D, this.stateTex);
-      gl.texSubImage2D(
-        gl.TEXTURE_2D,
-        0,
-        0,
-        0,
-        STATE_TEX_WIDTH,
-        STATE_TEX_HEIGHT,
-        gl.RGBA,
-        gl.FLOAT,
-        this.stateData,
-      );
-    }
-
-    gl.useProgram(this.program);
     gl.bindVertexArray(this.vao);
+    gl.disable(gl.BLEND);
 
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.idMapTex);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.linesTex);
+    // 1. Pase base: escritorio y papel artesanal.
+    gl.useProgram(this.paperProgram);
+    gl.uniform2f(this.paperUniforms.viewport, this.cssWidth, this.cssHeight);
+    gl.uniform1f(this.paperUniforms.artworkAspect, this.artworkAspect);
+    gl.uniform3f(this.paperUniforms.camera, camera.state.x, camera.state.y, camera.state.zoom);
+    gl.uniform1f(this.paperUniforms.exportMode, 0.0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // 2. Pases de capa 1..5 ordenados con blending alfa y parallax por capa.
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(this.layerProgram);
+    gl.uniform2f(this.layerUniforms.viewport, this.cssWidth, this.cssHeight);
+    gl.uniform3f(this.layerUniforms.camera, camera.state.x, camera.state.y, camera.state.zoom);
+    gl.uniform2f(this.layerUniforms.pointerUv, pointerUv[0], pointerUv[1]);
+    gl.uniform1f(this.layerUniforms.time, timeSec);
+    gl.uniform1f(this.layerUniforms.reducedMotion, state.reducedMotion ? 1.0 : 0.0);
+
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.stateTex);
 
-    gl.uniform2f(this.uniforms.viewport, this.cssWidth, this.cssHeight);
-    gl.uniform3f(this.uniforms.camera, camera.state.x, camera.state.y, camera.state.zoom);
-    gl.uniform2f(this.uniforms.pointerUv, pointerUv[0], pointerUv[1]);
-    gl.uniform1f(this.uniforms.time, timeSec);
-    gl.uniform1f(this.uniforms.reducedMotion, state.reducedMotion ? 1.0 : 0.0);
+    const disableParallax = state.reducedMotion || state.timelapseActive;
 
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    for (const layerTex of this.layerTextures) {
+      const [px, py] = computeLayerParallax(
+        pointerNorm[0],
+        pointerNorm[1],
+        layerTex.parallax,
+        disableParallax,
+      );
+      const isFuture =
+        !state.timelapseActive && !state.isCompleted && layerTex.index > state.activeLayer;
+
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, layerTex.idMapTex);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, layerTex.linesTex);
+
+      gl.uniform2f(this.layerUniforms.parallaxOffset, px, py);
+      gl.uniform1i(this.layerUniforms.layerMode, isFuture ? 1 : 0);
+      gl.uniform1i(this.layerUniforms.layerIndex, layerTex.index);
+
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    gl.disable(gl.BLEND);
+  }
+
+  /**
+   * Renderiza la obra completada limpia (resolución nativa, sin escritorio ni números)
+   * a un PNG descargable como postal.
+   */
+  exportPostcardBlob(state: PaintState, timeSec: number, nowMs: number): Promise<Blob> {
+    const gl = this.gl;
+    const width = state.artwork.width;
+    const height = state.artwork.height;
+
+    state.markDirty();
+    this.syncStateTexture(state, nowMs);
+
+    const fboTex = gl.createTexture();
+    const fbo = gl.createFramebuffer();
+    if (!fboTex || !fbo) {
+      if (fboTex) gl.deleteTexture(fboTex);
+      if (fbo) gl.deleteFramebuffer(fbo);
+      return Promise.reject(new Error('No se pudo crear framebuffer para exportar postal.'));
+    }
+
+    const pixels = new Uint8Array(width * height * 4);
+
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, fboTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        throw new Error('El framebuffer de exportación no está completo.');
+      }
+
+      gl.viewport(0, 0, width, height);
+      gl.bindVertexArray(this.vao);
+      gl.disable(gl.BLEND);
+
+      // Papel base cubriendo 100% del frame.
+      gl.useProgram(this.paperProgram);
+      gl.uniform2f(this.paperUniforms.viewport, width, height);
+      gl.uniform1f(this.paperUniforms.artworkAspect, this.artworkAspect);
+      gl.uniform3f(this.paperUniforms.camera, 0.5, 0.5, height);
+      gl.uniform1f(this.paperUniforms.exportMode, 1.0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      // Capas 1..5 sin parallax.
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(this.layerProgram);
+      gl.uniform2f(this.layerUniforms.viewport, width, height);
+      gl.uniform3f(this.layerUniforms.camera, 0.5, 0.5, height);
+      gl.uniform2f(this.layerUniforms.pointerUv, 0.52, 0.36);
+      gl.uniform2f(this.layerUniforms.parallaxOffset, 0.0, 0.0);
+      gl.uniform1f(this.layerUniforms.time, timeSec);
+      gl.uniform1f(this.layerUniforms.reducedMotion, 1.0);
+      gl.uniform1i(this.layerUniforms.layerMode, 0);
+
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, this.stateTex);
+
+      for (const layerTex of this.layerTextures) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, layerTex.idMapTex);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, layerTex.linesTex);
+        gl.uniform1i(this.layerUniforms.layerIndex, layerTex.index);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+
+      gl.disable(gl.BLEND);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(fbo);
+      gl.deleteTexture(fboTex);
+      gl.viewport(
+        0,
+        0,
+        Math.round(this.cssWidth * this.dpr),
+        Math.round(this.cssHeight * this.dpr),
+      );
+    }
+
+    // Invertir eje Y de WebGL a Canvas2D.
+    const exportCanvas = document.createElement('canvas');
+    exportCanvas.width = width;
+    exportCanvas.height = height;
+    const ctx = exportCanvas.getContext('2d');
+    if (!ctx) {
+      return Promise.reject(new Error('No se pudo crear Canvas2D para codificar PNG.'));
+    }
+
+    const imageData = ctx.createImageData(width, height);
+    const dst = imageData.data;
+    const rowBytes = width * 4;
+    for (let y = 0; y < height; y++) {
+      const srcOffset = (height - 1 - y) * rowBytes;
+      const dstOffset = y * rowBytes;
+      dst.set(pixels.subarray(srcOffset, srcOffset + rowBytes), dstOffset);
+    }
+    ctx.putImageData(imageData, 0, 0);
+
+    // Firma editorial sutil en la esquina inferior derecha.
+    ctx.save();
+    ctx.font = 'italic 500 22px ui-serif, Georgia, Cambria, serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = 'rgba(37, 48, 61, 0.52)';
+    ctx.fillText(`${state.artwork.title} · Paint Boost`, width - 30, height - 22);
+    ctx.restore();
+
+    return new Promise((resolve, reject) => {
+      exportCanvas.toBlob((blob) => {
+        if (blob) {
+          resolve(blob);
+        } else {
+          reject(new Error('No se pudo generar el archivo PNG de la postal.'));
+        }
+      }, 'image/png');
+    });
+  }
+
+  dispose(): void {
+    const gl = this.gl;
+    this.clearLayerTextures();
+    gl.deleteTexture(this.stateTex);
+    gl.deleteVertexArray(this.vao);
+    gl.deleteProgram(this.paperProgram);
+    gl.deleteProgram(this.layerProgram);
   }
 }

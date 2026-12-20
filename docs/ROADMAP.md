@@ -34,15 +34,15 @@ Este documento rastrea el progreso real del proyecto por hitos. Cada vez que se 
 ---
 
 ## Hito 2 — Materiales, Capas y Cuadro Piloto (*"Terraza sobre el Egeo"*)
-**Estado:** Pendiente
+**Estado:** Completado
 
-- [ ] Implementar pipeline de 5 capas con *parallax* suave y desvanecimiento inteligente de números.
-- [ ] Desarrollar shaders para los materiales mediterráneos (cal, sombra azulada, acuarela Egeo, terracota al óleo, cerámica esmaltada, buganvilla, follaje y pan de oro).
-- [ ] Producir e integrar el activo final del cuadro piloto **"Terraza sobre el Egeo"** (180–320 regiones).
-- [ ] Implementar disparadores de animación ambiental (agua, veleros, aves, brisa y faroles).
-- [ ] Integrar audio táctil procedural base (Web Audio API) con firma sonora por material.
-- [ ] Completar **Modo *Atelier*** de principio a fin (progresión por las 5 capas).
-- [ ] Implementar **Timelapse automático** (~8 s) y exportación de postal final en PNG limpio.
+- [x] Implementar pipeline de 5 capas con *parallax* suave y desvanecimiento inteligente de números.
+- [x] Desarrollar shaders para los materiales mediterráneos (cal, sombra azulada, acuarela Egeo, terracota al óleo, cerámica esmaltada, buganvilla, follaje y pan de oro).
+- [x] Producir e integrar el activo final del cuadro piloto **"Terraza sobre el Egeo"** (180–320 regiones).
+- [x] Implementar disparadores de animación ambiental (agua, veleros, aves, brisa y faroles).
+- [x] Integrar audio táctil procedural base (Web Audio API) con firma sonora por material.
+- [x] Completar **Modo *Atelier*** de principio a fin (progresión por las 5 capas).
+- [x] Implementar **Timelapse automático** (~8 s) y exportación de postal final en PNG limpio.
 
 **Criterio de salida:** *"Terraza sobre el Egeo"* es jugable de inicio a fin en modo *Atelier* con calidad visual y sonora de galería.
 

@@ -55,6 +55,7 @@ npm.cmd run preview    # Vista previa del build
 
 ## Estado actual
 
-- **Hito actual:** `Hito 1 — Base Técnica y Motor de Pintura 2D (MVP)` completado.
-- **Escena MVP jugable:** *"Patio del Sol"* (57 regiones mediterráneas sobre WebGL2 con expansión líquida, 8 materiales y pincel fluido).
-- **Próximo paso:** iniciar `Hito 2 — Materiales, Capas y Cuadro Piloto ("Terraza sobre el Egeo")`.
+- **Hito actual:** `Hito 2 — Materiales, Capas y Cuadro Piloto ("Terraza sobre el Egeo")` completado.
+- **Obra piloto jugable:** *"Terraza sobre el Egeo"* (`1600×1000`, 249 regiones en 5 capas con *parallax*), junto con el estudio breve *"Patio del Sol"* (57 regiones) en selector rápido.
+- **Características activas:** modo *Atelier* por capítulos I–V, shaders refinados de los 8 materiales mediterráneos, onda armónica al completar material, animaciones ambientales vivas (mar, aves, pétalos de buganvilla, gato, faroles y motas doradas), audio táctil procedural (Web Audio API), **timelapse automático** (~8 s) y exportación de **postal PNG** limpia.
+- **Próximo paso:** iniciar `Hito 3 — Modos Variantes y Pulido Zen-Arcade` (*Flujo*, *Bruma*, *Horas del Sol*, brújula guía y persistencia local).

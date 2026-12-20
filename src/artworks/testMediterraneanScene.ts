@@ -1,6 +1,6 @@
 import type { ArtworkRegionDef, BuiltArtwork } from '../core/types';
 import { MEDITERRANEAN_PALETTE } from '../materials/palette';
-import { buildArtworkFromBlueprint } from './generator';
+import { buildArtworkFromBlueprint, DEFAULT_MEDITERRANEAN_LAYERS } from './generator';
 
 const W = 1280;
 const H = 800;
@@ -652,6 +652,7 @@ export function buildTestMediterraneanScene(): BuiltArtwork {
     world: 'Arquitectura Mediterránea',
     width: W,
     height: H,
+    layers: DEFAULT_MEDITERRANEAN_LAYERS,
     palette: MEDITERRANEAN_PALETTE,
     regions: REGIONS,
   });

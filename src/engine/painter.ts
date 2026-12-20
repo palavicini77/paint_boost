@@ -1,3 +1,4 @@
+import type { SoundEngine } from '../audio/soundEngine';
 import type { PaintState } from '../core/state';
 import type { Camera2D } from './camera';
 import type { RegionIdMap } from './idMap';
@@ -10,16 +11,18 @@ interface ActivePointer {
 
 /**
  * Controlador unificado de entrada (Pointer Events + rueda + atajos de teclado).
- * Soporta clic, arrastre fluido interpolado, paneo, zoom hacia el cursor y pellizco táctil.
+ * Soporta clic, arrastre fluido interpolado con parallax, paneo, zoom y pellizco táctil.
  */
 export class PaintController {
   private readonly target: HTMLElement;
-  private readonly state: PaintState;
+  private state: PaintState;
   private readonly camera: Camera2D;
-  private readonly idMap: RegionIdMap;
+  private idMap: RegionIdMap;
   private readonly overlay: NumbersOverlay;
+  private readonly sound: SoundEngine;
 
   private pointerUvValue: [number, number] = [0.5, 0.5];
+  private pointerNormValue: [number, number] = [0.5, 0.5];
   private readonly activePointers = new Map<number, ActivePointer>();
   private spacePressed = false;
   private activeGesture: 'none' | 'paint' | 'pan' | 'pinch' = 'none';
@@ -27,6 +30,7 @@ export class PaintController {
   private lastPanPoint: ActivePointer | null = null;
   private lastPinchDistance = 0;
   private lastPinchMid: ActivePointer | null = null;
+  private readonly onToggleMute: () => void;
 
   constructor(
     target: HTMLElement,
@@ -34,25 +38,51 @@ export class PaintController {
     camera: Camera2D,
     idMap: RegionIdMap,
     overlay: NumbersOverlay,
+    sound: SoundEngine,
+    onToggleMute: () => void,
   ) {
     this.target = target;
     this.state = state;
     this.camera = camera;
     this.idMap = idMap;
     this.overlay = overlay;
+    this.sound = sound;
+    this.onToggleMute = onToggleMute;
 
     this.bindEvents();
+  }
+
+  setContext(state: PaintState, idMap: RegionIdMap): void {
+    this.state = state;
+    this.idMap = idMap;
+    this.activeGesture = 'none';
+    this.lastPaintPoint = null;
+    this.lastPanPoint = null;
+    this.activePointers.clear();
   }
 
   get pointerUv(): readonly [number, number] {
     return this.pointerUvValue;
   }
 
-  private getLocalCoords(event: PointerEvent | WheelEvent): ActivePointer {
+  get pointerNorm(): readonly [number, number] {
+    return this.pointerNormValue;
+  }
+
+  private getLocalCoords(event: PointerEvent | WheelEvent): {
+    x: number;
+    y: number;
+    normX: number;
+    normY: number;
+  } {
     const rect = this.target.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
     return {
-      x: event.clientX - rect.left,
-      y: event.clientY - rect.top,
+      x,
+      y,
+      normX: rect.width > 0 ? x / rect.width : 0.5,
+      normY: rect.height > 0 ? y / rect.height : 0.5,
     };
   }
 
@@ -62,10 +92,17 @@ export class PaintController {
   }
 
   private tryPaintAtScreen(x: number, y: number, nowMs: number): void {
+    if (this.state.timelapseActive || this.state.isCompleted) return;
     const uv = this.camera.screenToArtworkUv(x, y);
-    const regionId = this.idMap.hitTest(uv.u, uv.v);
-    if (regionId > 0) {
-      this.state.paintRegion(regionId, uv.u, uv.v, nowMs);
+    const hit = this.idMap.hitTest(
+      uv.u,
+      uv.v,
+      this.pointerNormValue,
+      this.state.activeLayer,
+      this.state.reducedMotion,
+    );
+    if (hit.regionId > 0) {
+      this.state.paintRegion(hit.regionId, hit.sampleU, hit.sampleV, nowMs);
     }
   }
 
@@ -82,10 +119,12 @@ export class PaintController {
 
   private bindEvents(): void {
     this.target.addEventListener('pointerdown', (event) => {
+      this.sound.unlock();
       const pt = this.getLocalCoords(event);
       this.target.setPointerCapture(event.pointerId);
-      this.activePointers.set(event.pointerId, pt);
+      this.activePointers.set(event.pointerId, { x: pt.x, y: pt.y });
 
+      this.pointerNormValue = [pt.normX, pt.normY];
       const uv = this.camera.screenToArtworkUv(pt.x, pt.y);
       this.pointerUvValue = [uv.u, uv.v];
 
@@ -106,28 +145,32 @@ export class PaintController {
         event.button === 1 ||
         event.button === 2 ||
         this.spacePressed ||
-        this.state.toolMode === 'pan';
+        this.state.toolMode === 'pan' ||
+        this.state.timelapseActive;
 
       if (wantsPan) {
         this.activeGesture = 'pan';
-        this.lastPanPoint = pt;
+        this.lastPanPoint = { x: pt.x, y: pt.y };
         this.target.classList.add('is-panning');
       } else {
         this.activeGesture = 'paint';
-        this.lastPaintPoint = pt;
+        this.lastPaintPoint = { x: pt.x, y: pt.y };
         const nowMs = performance.now();
-        this.overlay.addTrailPoint(pt.x, pt.y, this.getActiveColorHex(), nowMs);
-        this.tryPaintAtScreen(pt.x, pt.y, nowMs);
+        if (!this.state.isCompleted) {
+          this.overlay.addTrailPoint(pt.x, pt.y, this.getActiveColorHex(), nowMs);
+          this.tryPaintAtScreen(pt.x, pt.y, nowMs);
+        }
       }
     });
 
     this.target.addEventListener('pointermove', (event) => {
       const pt = this.getLocalCoords(event);
+      this.pointerNormValue = [pt.normX, pt.normY];
       const uv = this.camera.screenToArtworkUv(pt.x, pt.y);
       this.pointerUvValue = [uv.u, uv.v];
 
       if (!this.activePointers.has(event.pointerId)) return;
-      this.activePointers.set(event.pointerId, pt);
+      this.activePointers.set(event.pointerId, { x: pt.x, y: pt.y });
 
       if (this.activeGesture === 'pinch' && this.activePointers.size >= 2) {
         const pts = [...this.activePointers.values()];
@@ -147,15 +190,17 @@ export class PaintController {
 
       if (this.activeGesture === 'pan' && this.lastPanPoint) {
         this.camera.panByScreenDelta(pt.x - this.lastPanPoint.x, pt.y - this.lastPanPoint.y);
-        this.lastPanPoint = pt;
+        this.lastPanPoint = { x: pt.x, y: pt.y };
         return;
       }
 
       if (this.activeGesture === 'paint' && this.lastPaintPoint) {
         const nowMs = performance.now();
-        this.overlay.addTrailPoint(pt.x, pt.y, this.getActiveColorHex(), nowMs);
-        this.paintInterpolated(this.lastPaintPoint, pt, nowMs);
-        this.lastPaintPoint = pt;
+        if (!this.state.isCompleted && !this.state.timelapseActive) {
+          this.overlay.addTrailPoint(pt.x, pt.y, this.getActiveColorHex(), nowMs);
+          this.paintInterpolated(this.lastPaintPoint, { x: pt.x, y: pt.y }, nowMs);
+        }
+        this.lastPaintPoint = { x: pt.x, y: pt.y };
       }
     });
 
@@ -198,9 +243,15 @@ export class PaintController {
     );
 
     window.addEventListener('keydown', (event) => {
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
+      if (
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLTextAreaElement ||
+        event.target instanceof HTMLSelectElement
+      ) {
         return;
       }
+
+      this.sound.unlock();
 
       if (event.code === 'Space') {
         this.spacePressed = true;
@@ -211,8 +262,7 @@ export class PaintController {
 
       const key = event.key.toLowerCase();
       if (key >= '1' && key <= '9') {
-        const num = Number(key);
-        this.state.setActiveNumber(num);
+        this.state.setActiveNumber(Number(key));
         return;
       }
 
@@ -233,6 +283,11 @@ export class PaintController {
 
       if (key === 'h') {
         this.state.toggleHudVisible();
+        return;
+      }
+
+      if (key === 'm') {
+        this.onToggleMute();
       }
     });
 

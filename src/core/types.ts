@@ -10,6 +10,8 @@ export type MaterialId =
 
 export type RgbColor = readonly [number, number, number];
 
+export type AmbientKey = 'sea' | 'village' | 'foliage' | 'lanterns';
+
 export interface MaterialDef {
   readonly id: MaterialId;
   readonly numberId: number;
@@ -20,6 +22,14 @@ export interface MaterialDef {
   readonly baseRgb: RgbColor;
   readonly accentRgb: RgbColor;
   readonly fillDurationMs: number;
+}
+
+export interface LayerDef {
+  readonly index: number;
+  readonly name: string;
+  readonly roman: string;
+  readonly parallax: number;
+  readonly ambientKey?: AmbientKey;
 }
 
 export type RegionShape =
@@ -64,6 +74,7 @@ export type RegionShape =
     }
   | {
       readonly kind: 'path';
+      readonly bounds: readonly [number, number, number, number];
       readonly commands: (ctx: CanvasRenderingContext2D) => void;
     };
 
@@ -76,8 +87,10 @@ export interface ArtworkRegionDef {
   readonly shape: RegionShape;
   readonly strokeWidth?: number;
   readonly omitStroke?: boolean;
-  /** Desplazamiento sutil respecto al color base del material (-0.1..0.1). */
+  /** Desplazamiento sutil respecto al color base del material (-0.18..0.18). */
   readonly tintShift?: number;
+  /** Opacidad del pigmento (1 por defecto; <1 para sombras y rayos translúcidos). */
+  readonly opacity?: number;
 }
 
 export interface NormalizedBBox {
@@ -101,7 +114,22 @@ export interface RegionRuntimeMeta {
   readonly labelU: number;
   readonly labelV: number;
   readonly baseRgb: RgbColor;
+  readonly opacity: number;
   readonly fillDurationMs: number;
+}
+
+export interface LayerArtworkData {
+  readonly index: number;
+  readonly name: string;
+  readonly roman: string;
+  readonly parallax: number;
+  readonly ambientKey?: AmbientKey;
+  /** Buffer Uint16 exclusivo de esta capa (0 = transparente). */
+  readonly idBuffer: Uint16Array;
+  /** Textura RGBA8 (R = id low, G = id high, B = materialIndex, A = 255 si id>0, 0 si vacío). */
+  readonly idTextureData: Uint8Array;
+  /** Contornos anti-aliased exclusivos de esta capa. */
+  readonly linesCanvas: HTMLCanvasElement;
 }
 
 export interface BuiltArtwork {
@@ -111,15 +139,19 @@ export interface BuiltArtwork {
   readonly width: number;
   readonly height: number;
   readonly aspectRatio: number;
-  /** Buffer Uint16 con regionId por píxel (fila-mayor, origen arriba-izquierda). */
-  readonly idBuffer: Uint16Array;
-  /** Textura RGBA8 para uIdMap (R = id low, G = id high, B = materialIndex, A = 255). */
-  readonly idTextureData: Uint8Array;
-  /** Canvas con los contornos anti-aliased nítidos en grafito cálido. */
-  readonly linesCanvas: HTMLCanvasElement;
+  readonly layers: ReadonlyArray<LayerArtworkData>;
+  readonly layerByIndex: ReadonlyMap<number, LayerArtworkData>;
   readonly regions: ReadonlyArray<RegionRuntimeMeta>;
   readonly regionById: ReadonlyMap<number, RegionRuntimeMeta>;
   readonly palette: ReadonlyArray<MaterialDef>;
+}
+
+export interface ArtworkSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly world: string;
+  readonly subtitle: string;
+  readonly build: () => BuiltArtwork;
 }
 
 export interface RegionPaintEntry {
@@ -138,11 +170,20 @@ export interface StrokeRecord {
   readonly originV: number;
 }
 
-export interface NumberProgress {
-  readonly numberId: number;
+export interface ProgressCounts {
   readonly painted: number;
   readonly total: number;
   readonly ratio: number;
+}
+
+export interface NumberProgress extends ProgressCounts {
+  readonly numberId: number;
+}
+
+export interface LayerProgress extends ProgressCounts {
+  readonly layerIndex: number;
+  readonly name: string;
+  readonly roman: string;
 }
 
 export interface CameraState {
@@ -155,15 +196,32 @@ export type ToolMode = 'paint' | 'pan';
 
 export interface AppEvents {
   activeNumberChanged: number;
+  layerChanged: number;
+  layerCompleted: {
+    readonly layerIndex: number;
+    readonly name: string;
+    readonly roman: string;
+  };
   toolModeChanged: ToolMode;
   regionPainted: {
     readonly regionId: number;
+    readonly layer: number;
     readonly numberId: number;
+    readonly materialId: MaterialId;
+    readonly areaNorm: number;
     readonly paintedCount: number;
     readonly totalCount: number;
   };
-  numberCompleted: number;
+  numberCompleted: {
+    readonly numberId: number;
+    readonly layer: number;
+  };
+  ambientAwakened: AmbientKey;
   artworkCompleted: void;
+  timelapseStarted: void;
+  timelapseProgress: number;
+  timelapseEnded: void;
   stateReset: void;
   hudVisibilityChanged: boolean;
+  muteChanged: boolean;
 }

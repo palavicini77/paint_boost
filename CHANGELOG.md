@@ -7,6 +7,16 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 ## [Unreleased]
 
 ### Added
+- **Hito 2 — Materiales, Capas y Cuadro Piloto (*"Terraza sobre el Egeo"*):**
+  - Pipeline WebGL2 multipase de **5 capas independientes con *parallax* sincronizado** entre renderizado, *hit-test* `O(1)`, capa ambiental y etiquetas numéricas (`src/engine/parallax.ts`, `src/engine/renderer.ts`, `src/engine/idMap.ts`).
+  - Textura de estado `uRegionState` ampliada a 3 filas (`512×3`, `RGBA32F`) con soporte para `opacity` translúcida, onda luminosa de material completado (`flashWave`) y bandera de despertar ambiental (`ambientAwake`).
+  - Shaders GLSL ES 3.00 mejorados para los 8 materiales mediterráneos (cal mineral, sombra azulada, acuarela Egeo con ondulación viva, terracota *impasto*, cerámica esmaltada especular, buganvilla, follaje de olivo y pan de oro emisivo) y capas futuras en trazo fino de lápiz.
+  - Generador optimizado por *bounding box* (`src/artworks/generator.ts`) con validación de IDs únicos y generación de texturas por capa.
+  - Obra piloto **"Terraza sobre el Egeo"** (`1600×1000`, 249 regiones equilibradas en las 5 capas) y catálogo (`src/artworks/catalog.ts`) que mantiene *"Patio del Sol"* como estudio rápido.
+  - Capa ambiental viva (`src/engine/ambientOverlay.ts`): destellos solares en el mar, aves en el horizonte, pétalos de buganvilla, respiración sutil del gato dormido, halos de faroles y motas doradas en rayos solares.
+  - Audio táctil procedural con Web Audio API (`src/audio/soundEngine.ts`): firma sonora diferenciada por material, acordes de capítulo/obra y brisa marina ambiental al despertar el mar (atajo `M` para silenciar).
+  - Modo **Atelier** completo (`src/modes/atelierMode.ts`) con indicador de capítulos I–V, avance automático entre materiales y capítulos, y toasts poéticos.
+  - **Timelapse automático** (~8 s) al completar la obra (`src/engine/timelapse.ts`) con barra de progreso y botón *Omitir*, más exportación de **postal PNG** a resolución nativa mediante framebuffer offscreen.
 - **Hito 1 — Base Técnica y Motor de Pintura 2D (MVP):**
   - Proyecto Vite + TypeScript estricto (`package.json`, `tsconfig.json`, `vite.config.ts`, `index.html`).
   - Arquitectura modular en `src/` (`core/`, `materials/`, `artworks/`, `engine/`, `ui/`).
