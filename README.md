@@ -41,7 +41,20 @@ La primera colección gira en torno a la luz y la geometría del Mediterráneo. 
 - [Convenciones (`docs/CONVENTIONS.md`)](docs/CONVENTIONS.md) — ramas, commits, mantenimiento documental y estándares de código.
 - [Registro de cambios (`CHANGELOG.md`)](CHANGELOG.md) — historial de avances del proyecto.
 
+## Desarrollo local
+
+Requisitos: Node.js 20+ (en Windows PowerShell usa `npm.cmd` si la política de ejecución bloquea `npm.ps1`).
+
+```bash
+npm.cmd install
+npm.cmd run dev        # Servidor de desarrollo con HMR
+npm.cmd run typecheck  # Verificación estricta de TypeScript
+npm.cmd run build      # Typecheck + build de producción en dist/
+npm.cmd run preview    # Vista previa del build
+```
+
 ## Estado actual
 
-- **Hito actual:** `Hito 0 — Fundación, Documentación y Repositorio` completado.
-- **Próximo paso:** iniciar `Hito 1 — Base Técnica y Motor de Pintura 2D (MVP)`.
+- **Hito actual:** `Hito 1 — Base Técnica y Motor de Pintura 2D (MVP)` completado.
+- **Escena MVP jugable:** *"Patio del Sol"* (57 regiones mediterráneas sobre WebGL2 con expansión líquida, 8 materiales y pincel fluido).
+- **Próximo paso:** iniciar `Hito 2 — Materiales, Capas y Cuadro Piloto ("Terraza sobre el Egeo")`.

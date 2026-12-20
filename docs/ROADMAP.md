@@ -19,15 +19,15 @@ Este documento rastrea el progreso real del proyecto por hitos. Cada vez que se 
 ---
 
 ## Hito 1 — Base Técnica y Motor de Pintura 2D (MVP)
-**Estado:** Pendiente
+**Estado:** Completado
 
-- [ ] Inicializar proyecto Vite + TypeScript estricto + estructura base de `src/`.
-- [ ] Configurar lienzo WebGL2 con gestión de `devicePixelRatio`, resize y bucle de renderizado.
-- [ ] Implementar cámara 2D con zoom suave, *pan* con inercia y botón de reencuadre.
-- [ ] Implementar cargador y lector `O(1)` de *Region ID-Map* + `artwork.json`.
-- [ ] Construir `regionStateTexture` y shader base de expansión líquida dentro de bordes.
-- [ ] Implementar selección de número/color y pincel fluido (clic + arrastre seguro interpolado).
-- [ ] Preparar una escena de prueba geométrica mediterránea mínima para validar el MVP.
+- [x] Inicializar proyecto Vite + TypeScript estricto + estructura base de `src/`.
+- [x] Configurar lienzo WebGL2 con gestión de `devicePixelRatio`, resize y bucle de renderizado.
+- [x] Implementar cámara 2D con zoom suave, *pan* con inercia y botón de reencuadre.
+- [x] Implementar cargador y lector `O(1)` de *Region ID-Map* + `artwork.json`.
+- [x] Construir `regionStateTexture` y shader base de expansión líquida dentro de bordes.
+- [x] Implementar selección de número/color y pincel fluido (clic + arrastre seguro interpolado).
+- [x] Preparar una escena de prueba geométrica mediterránea mínima para validar el MVP.
 
 **Criterio de salida:** se puede cargar una escena de prueba, hacer zoom/pan y pintar zonas por número con animación líquida a 60 FPS sin salirse de los bordes.
 

@@ -1,0 +1,169 @@
+export type MaterialId =
+  | 'limewash'
+  | 'lime_shadow'
+  | 'aegean_watercolor'
+  | 'terracotta_oil'
+  | 'ceramic_glaze'
+  | 'bougainvillea'
+  | 'olive_foliage'
+  | 'gold_leaf';
+
+export type RgbColor = readonly [number, number, number];
+
+export interface MaterialDef {
+  readonly id: MaterialId;
+  readonly numberId: number;
+  readonly shaderType: number;
+  readonly name: string;
+  readonly baseHex: string;
+  readonly accentHex: string;
+  readonly baseRgb: RgbColor;
+  readonly accentRgb: RgbColor;
+  readonly fillDurationMs: number;
+}
+
+export type RegionShape =
+  | {
+      readonly kind: 'rect';
+      readonly x: number;
+      readonly y: number;
+      readonly w: number;
+      readonly h: number;
+      readonly r?: number;
+    }
+  | {
+      readonly kind: 'ellipse';
+      readonly cx: number;
+      readonly cy: number;
+      readonly rx: number;
+      readonly ry: number;
+      readonly rotation?: number;
+    }
+  | {
+      readonly kind: 'poly';
+      readonly points: ReadonlyArray<readonly [number, number]>;
+    }
+  | {
+      readonly kind: 'dome';
+      readonly cx: number;
+      readonly baseY: number;
+      readonly rx: number;
+      readonly ry: number;
+    }
+  | {
+      readonly kind: 'archFrame';
+      readonly x: number;
+      readonly y: number;
+      readonly w: number;
+      readonly h: number;
+      readonly openingX: number;
+      readonly openingY: number;
+      readonly openingW: number;
+      readonly openingH: number;
+      readonly openingArchR: number;
+    }
+  | {
+      readonly kind: 'path';
+      readonly commands: (ctx: CanvasRenderingContext2D) => void;
+    };
+
+export interface ArtworkRegionDef {
+  readonly id: number;
+  readonly layer: number;
+  readonly numberId: number;
+  readonly materialId: MaterialId;
+  readonly semanticGroup: string;
+  readonly shape: RegionShape;
+  readonly strokeWidth?: number;
+  readonly omitStroke?: boolean;
+  /** Desplazamiento sutil respecto al color base del material (-0.1..0.1). */
+  readonly tintShift?: number;
+}
+
+export interface NormalizedBBox {
+  readonly minU: number;
+  readonly minV: number;
+  readonly maxU: number;
+  readonly maxV: number;
+}
+
+export interface RegionRuntimeMeta {
+  readonly id: number;
+  readonly layer: number;
+  readonly numberId: number;
+  readonly materialId: MaterialId;
+  readonly materialIndex: number;
+  readonly semanticGroup: string;
+  readonly areaPx: number;
+  readonly areaNorm: number;
+  readonly bbox: NormalizedBBox;
+  /** Punto interior garantizado (UV normalizado 0..1) para dibujar el número. */
+  readonly labelU: number;
+  readonly labelV: number;
+  readonly baseRgb: RgbColor;
+  readonly fillDurationMs: number;
+}
+
+export interface BuiltArtwork {
+  readonly id: string;
+  readonly title: string;
+  readonly world: string;
+  readonly width: number;
+  readonly height: number;
+  readonly aspectRatio: number;
+  /** Buffer Uint16 con regionId por píxel (fila-mayor, origen arriba-izquierda). */
+  readonly idBuffer: Uint16Array;
+  /** Textura RGBA8 para uIdMap (R = id low, G = id high, B = materialIndex, A = 255). */
+  readonly idTextureData: Uint8Array;
+  /** Canvas con los contornos anti-aliased nítidos en grafito cálido. */
+  readonly linesCanvas: HTMLCanvasElement;
+  readonly regions: ReadonlyArray<RegionRuntimeMeta>;
+  readonly regionById: ReadonlyMap<number, RegionRuntimeMeta>;
+  readonly palette: ReadonlyArray<MaterialDef>;
+}
+
+export interface RegionPaintEntry {
+  readonly regionId: number;
+  readonly startedAtMs: number;
+  readonly durationMs: number;
+  readonly originU: number;
+  readonly originV: number;
+  readonly maxRadius: number;
+}
+
+export interface StrokeRecord {
+  readonly timestampMs: number;
+  readonly regionId: number;
+  readonly originU: number;
+  readonly originV: number;
+}
+
+export interface NumberProgress {
+  readonly numberId: number;
+  readonly painted: number;
+  readonly total: number;
+  readonly ratio: number;
+}
+
+export interface CameraState {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export type ToolMode = 'paint' | 'pan';
+
+export interface AppEvents {
+  activeNumberChanged: number;
+  toolModeChanged: ToolMode;
+  regionPainted: {
+    readonly regionId: number;
+    readonly numberId: number;
+    readonly paintedCount: number;
+    readonly totalCount: number;
+  };
+  numberCompleted: number;
+  artworkCompleted: void;
+  stateReset: void;
+  hudVisibilityChanged: boolean;
+}
