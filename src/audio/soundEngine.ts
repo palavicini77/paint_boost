@@ -1,5 +1,14 @@
 import type { MaterialId, PaintingTechnique } from '../core/types';
 
+export type AssemblySoundMaterial =
+  | 'stone'
+  | 'wood'
+  | 'plaster'
+  | 'ceramic'
+  | 'foliage'
+  | 'water'
+  | 'metal';
+
 // Escala pentatónica mayor mediterránea (C4, D4, E4, G4, A4, C5, D5, E5).
 const SCALE_HZ: ReadonlyArray<number> = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25];
 const ZEN_CHORD_HZ: ReadonlyArray<number> = [130.81, 196.0, 293.66, 329.63];
@@ -337,6 +346,72 @@ export class SoundEngine {
     const chord = [261.63, 329.63, 392.0, 523.25, 659.25, 783.99];
     chord.forEach((hz, i) => {
       this.playTone(hz, 1.5, i % 2 === 0 ? 'sine' : 'triangle', 0.075, i * 0.11);
+    });
+  }
+
+  playAssemblyPick(): void {
+    if (!this.ctx || this.mutedValue) return;
+    this.playTone(390, 0.06, 'sine', 0.032, 0, 12);
+    this.playNoiseBurst(1600, 1.8, 0.04, 0.035);
+  }
+
+  playAssemblyRotate(): void {
+    if (!this.ctx || this.mutedValue) return;
+    this.playTone(510, 0.055, 'triangle', 0.032, 0, -8);
+    this.playTone(620, 0.05, 'sine', 0.022, 0.025);
+  }
+
+  playAssemblySnap(material: AssemblySoundMaterial, comboIndex = 0): void {
+    if (!this.ctx || this.mutedValue) return;
+    const scaleHz = SCALE_HZ[comboIndex % SCALE_HZ.length] ?? 329.63;
+    switch (material) {
+      case 'stone':
+        this.playNoiseBurst(380, 1.1, 0.12, 0.18);
+        this.playTone(135, 0.14, 'triangle', 0.095, 0);
+        this.playTone(scaleHz * 0.75, 0.18, 'sine', 0.05, 0.025);
+        break;
+      case 'plaster':
+        this.playNoiseBurst(680, 1.3, 0.1, 0.13);
+        this.playTone(180, 0.12, 'triangle', 0.075, 0);
+        this.playTone(scaleHz, 0.22, 'sine', 0.055, 0.02);
+        break;
+      case 'wood':
+        this.playNoiseBurst(920, 1.8, 0.085, 0.14);
+        this.playTone(235, 0.1, 'triangle', 0.09, 0);
+        this.playTone(330, 0.09, 'sine', 0.045, 0.02);
+        this.playTone(scaleHz, 0.2, 'sine', 0.045, 0.035);
+        break;
+      case 'ceramic':
+        this.playTone(scaleHz * 1.5, 0.24, 'sine', 0.07, 0);
+        this.playTone(scaleHz * 2.25, 0.14, 'sine', 0.035, 0.015);
+        break;
+      case 'foliage':
+        this.playNoiseBurst(2100, 1.2, 0.16, 0.095);
+        this.playTone(scaleHz * 1.0, 0.18, 'sine', 0.048, 0.02);
+        break;
+      case 'water':
+        this.playNoiseBurst(1250, 2.1, 0.22, 0.11);
+        this.playTone(scaleHz * 0.9, 0.28, 'sine', 0.06, 0.01);
+        this.playTone(scaleHz * 1.35, 0.22, 'sine', 0.04, 0.055);
+        break;
+      case 'metal':
+        this.playTone(scaleHz * 2.0, 0.36, 'sine', 0.068, 0);
+        this.playTone(scaleHz * 3.0, 0.22, 'sine', 0.03, 0.012);
+        break;
+    }
+  }
+
+  playAssemblyWrong(): void {
+    if (!this.ctx || this.mutedValue) return;
+    this.playTone(210, 0.1, 'triangle', 0.042, 0);
+    this.playTone(175, 0.12, 'triangle', 0.036, 0.06);
+  }
+
+  playStageComplete(): void {
+    if (!this.ctx || this.mutedValue) return;
+    const notes = [293.66, 392.0, 493.88, 587.33];
+    notes.forEach((hz, i) => {
+      this.playTone(hz, 0.68, i % 2 === 0 ? 'sine' : 'triangle', 0.068, i * 0.085);
     });
   }
 

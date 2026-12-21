@@ -1,7 +1,10 @@
 import type {
+  AssemblyDifficultyMode,
   AtmosphereId,
   DifficultyLevel,
+  DioramaPlacementRecord,
   PaintingTechnique,
+  SavedDioramaProgress,
   SavedProgress,
   StrokeRecord,
   UnlockData,
@@ -11,6 +14,7 @@ import type {
 const PREFS_KEY = 'paint_boost:v1:prefs';
 const UNLOCKS_KEY = 'paint_boost:v1:unlocks';
 const PROGRESS_PREFIX = 'paint_boost:v3:progress:';
+const DIORAMA_PREFIX = 'paint_boost:v2:diorama:';
 
 const VALID_TECHNIQUES: ReadonlySet<string> = new Set([
   'watercolor',
@@ -39,6 +43,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
 export const DEFAULT_UNLOCKS: UnlockData = {
   version: 2,
   completedArtworkIds: [],
+  completedDioramaIds: [],
   completedDifficulties: {},
   completedTechniques: {},
   sunHoursUnlocked: false,
@@ -97,13 +102,29 @@ function isValidStroke(value: unknown): value is StrokeRecord {
   );
 }
 
+function isValidDioramaPlacement(value: unknown): value is DioramaPlacementRecord {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.timestampMs === 'number' &&
+    Number.isFinite(v.timestampMs) &&
+    typeof v.pieceId === 'string' &&
+    v.pieceId.length > 0
+  );
+}
+
+function normalizeDifficultyMode(value: unknown): AssemblyDifficultyMode {
+  return value === 'artisan' ? 'artisan' : 'relaxed';
+}
+
 /**
- * Persistencia local automática versionada (`paint_boost:v3:progress:*`).
- * Cada combinación (obra, dificultad, técnica) guarda su propio lienzo independiente.
+ * Persistencia local automática versionada (`paint_boost:v3:progress:*` y `paint_boost:v2:diorama:*`).
+ * Cada combinación (obra, dificultad, técnica) y cada maqueta 3D guarda su propio avance independiente.
  */
 export class StorageService {
   private readonly storage: Storage | null;
   private saveTimer: number | null = null;
+  private dioramaSaveTimer: number | null = null;
 
   constructor(storage?: Storage | null) {
     this.storage = storage === undefined ? getDefaultStorage() : storage;
@@ -115,6 +136,10 @@ export class StorageService {
     technique: PaintingTechnique,
   ): string {
     return `${PROGRESS_PREFIX}${artworkId}:d${difficulty}:${technique}`;
+  }
+
+  private dioramaKey(dioramaId: string): string {
+    return `${DIORAMA_PREFIX}${dioramaId}`;
   }
 
   loadPreferences(): UserPreferences {
@@ -176,6 +201,7 @@ export class StorageService {
       return {
         ...DEFAULT_UNLOCKS,
         completedArtworkIds: [],
+        completedDioramaIds: [],
         completedDifficulties: {},
         completedTechniques: {},
       };
@@ -184,6 +210,7 @@ export class StorageService {
       const parsed = JSON.parse(raw) as {
         version?: number;
         completedArtworkIds?: unknown;
+        completedDioramaIds?: unknown;
         completedDifficulties?: unknown;
         completedTechniques?: unknown;
         sunHoursUnlocked?: unknown;
@@ -192,6 +219,10 @@ export class StorageService {
 
       const completedArtworkIds = Array.isArray(parsed.completedArtworkIds)
         ? parsed.completedArtworkIds.filter((x): x is string => typeof x === 'string')
+        : [];
+
+      const completedDioramaIds = Array.isArray(parsed.completedDioramaIds)
+        ? parsed.completedDioramaIds.filter((x): x is string => typeof x === 'string')
         : [];
 
       const completedDifficulties: Record<string, DifficultyLevel[]> = {};
@@ -229,6 +260,7 @@ export class StorageService {
       return {
         version: 2,
         completedArtworkIds: [...new Set(completedArtworkIds)],
+        completedDioramaIds: [...new Set(completedDioramaIds)],
         completedDifficulties,
         completedTechniques,
         sunHoursUnlocked: Boolean(parsed.sunHoursUnlocked),
@@ -238,6 +270,7 @@ export class StorageService {
       return {
         ...DEFAULT_UNLOCKS,
         completedArtworkIds: [],
+        completedDioramaIds: [],
         completedDifficulties: {},
         completedTechniques: {},
       };
@@ -382,14 +415,97 @@ export class StorageService {
     return matches.find((p) => !p.completed) ?? matches[0] ?? null;
   }
 
+  loadDioramaProgress(dioramaId: string): SavedDioramaProgress | null {
+    const raw = safeGet(this.storage, this.dioramaKey(dioramaId));
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as Partial<SavedDioramaProgress>;
+      if (parsed.version !== 2 || !Array.isArray(parsed.placements)) return null;
+      const placements = parsed.placements.filter(isValidDioramaPlacement);
+      return {
+        version: 2,
+        dioramaId: typeof parsed.dioramaId === 'string' ? parsed.dioramaId : dioramaId,
+        placements,
+        difficultyMode: normalizeDifficultyMode(parsed.difficultyMode),
+        completed: Boolean(parsed.completed),
+        updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  saveDioramaProgress(progress: SavedDioramaProgress): void {
+    safeSet(this.storage, this.dioramaKey(progress.dioramaId), JSON.stringify(progress));
+  }
+
+  scheduleSaveDioramaProgress(progress: SavedDioramaProgress, delayMs = 300): void {
+    if (typeof window === 'undefined') {
+      this.saveDioramaProgress(progress);
+      return;
+    }
+    if (this.dioramaSaveTimer !== null) {
+      window.clearTimeout(this.dioramaSaveTimer);
+    }
+    this.dioramaSaveTimer = window.setTimeout(() => {
+      this.dioramaSaveTimer = null;
+      this.saveDioramaProgress(progress);
+    }, delayMs);
+  }
+
+  cancelPendingDioramaSave(): void {
+    if (this.dioramaSaveTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.dioramaSaveTimer);
+      this.dioramaSaveTimer = null;
+    }
+  }
+
+  clearDioramaProgress(dioramaId: string): void {
+    this.cancelPendingDioramaSave();
+    safeRemove(this.storage, this.dioramaKey(dioramaId));
+  }
+
+  findAllDioramaProgress(): SavedDioramaProgress[] {
+    if (!this.storage) return [];
+    const results: SavedDioramaProgress[] = [];
+    try {
+      for (let i = 0; i < this.storage.length; i++) {
+        const key = this.storage.key(i);
+        if (!key || !key.startsWith(DIORAMA_PREFIX)) continue;
+        const raw = safeGet(this.storage, key);
+        if (!raw) continue;
+        try {
+          const parsed = JSON.parse(raw) as Partial<SavedDioramaProgress>;
+          if (parsed.version !== 2 || !Array.isArray(parsed.placements)) continue;
+          if (typeof parsed.dioramaId !== 'string') continue;
+          results.push({
+            version: 2,
+            dioramaId: parsed.dioramaId,
+            placements: parsed.placements.filter(isValidDioramaPlacement),
+            difficultyMode: normalizeDifficultyMode(parsed.difficultyMode),
+            completed: Boolean(parsed.completed),
+            updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
+          });
+        } catch {
+          // Ignorar entrada corrupta.
+        }
+      }
+    } catch {
+      return [];
+    }
+    results.sort((a, b) => b.updatedAt - a.updatedAt);
+    return results;
+  }
+
   exportBackupJson(): string {
     const payload = {
       app: 'paint_boost',
-      schemaVersion: 1,
+      schemaVersion: 2,
       exportedAt: new Date().toISOString(),
       prefs: this.loadPreferences(),
       unlocks: this.loadUnlocks(),
       progress: this.findAllProgress(),
+      dioramaProgress: this.findAllDioramaProgress(),
     };
     return JSON.stringify(payload, null, 2);
   }
@@ -400,6 +516,7 @@ export class StorageService {
       prefs?: Partial<UserPreferences>;
       unlocks?: Partial<UnlockData>;
       progress?: unknown;
+      dioramaProgress?: unknown;
     };
     if (!parsed || typeof parsed !== 'object' || parsed.app !== 'paint_boost') {
       throw new Error('El archivo no es un respaldo válido de Paint Boost.');
@@ -492,6 +609,29 @@ export class StorageService {
             typeof p.activeNumberId === 'number' && p.activeNumberId >= 1
               ? Math.round(p.activeNumberId)
               : 1,
+          completed: Boolean(p.completed),
+          updatedAt: typeof p.updatedAt === 'number' ? p.updatedAt : Date.now(),
+        });
+        importedSessions++;
+      }
+    }
+
+    if (Array.isArray(parsed.dioramaProgress)) {
+      for (const item of parsed.dioramaProgress) {
+        if (!item || typeof item !== 'object') continue;
+        const p = item as Partial<SavedDioramaProgress>;
+        if (
+          p.version !== 2 ||
+          typeof p.dioramaId !== 'string' ||
+          !Array.isArray(p.placements)
+        ) {
+          continue;
+        }
+        this.saveDioramaProgress({
+          version: 2,
+          dioramaId: p.dioramaId,
+          placements: p.placements.filter(isValidDioramaPlacement),
+          difficultyMode: normalizeDifficultyMode(p.difficultyMode),
           completed: Boolean(p.completed),
           updatedAt: typeof p.updatedAt === 'number' ? p.updatedAt : Date.now(),
         });

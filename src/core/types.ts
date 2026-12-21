@@ -96,9 +96,26 @@ export interface SavedProgress {
   readonly updatedAt: number;
 }
 
+export type AssemblyDifficultyMode = 'relaxed' | 'artisan';
+
+export interface DioramaPlacementRecord {
+  readonly timestampMs: number;
+  readonly pieceId: string;
+}
+
+export interface SavedDioramaProgress {
+  readonly version: 2;
+  readonly dioramaId: string;
+  readonly placements: ReadonlyArray<DioramaPlacementRecord>;
+  readonly difficultyMode: AssemblyDifficultyMode;
+  readonly completed: boolean;
+  readonly updatedAt: number;
+}
+
 export interface UnlockData {
   readonly version: 2;
   readonly completedArtworkIds: ReadonlyArray<string>;
+  readonly completedDioramaIds: ReadonlyArray<string>;
   readonly completedDifficulties: Readonly<Record<string, ReadonlyArray<DifficultyLevel>>>;
   readonly completedTechniques: Readonly<Record<string, ReadonlyArray<PaintingTechnique>>>;
   readonly sunHoursUnlocked: boolean;

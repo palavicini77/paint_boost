@@ -1,4 +1,5 @@
 import { ARTWORK_CATEGORIES, type ArtworkFilterId } from '../artworks/catalog';
+import { DIORAMA_CATALOG, type DioramaSummary } from '../diorama/catalog';
 import type { PaintState } from '../core/state';
 import type { StorageService } from '../core/storage';
 import type {
@@ -21,7 +22,7 @@ import {
 } from '../materials/techniques';
 import { ICONS } from './icons';
 
-export type HomeTab = 'home' | 'collection' | 'achievements';
+export type HomeTab = 'home' | 'collection' | 'diorama' | 'achievements';
 
 export interface HomeScreenCallbacks {
   readonly onStartSession: (
@@ -29,6 +30,7 @@ export interface HomeScreenCallbacks {
     difficulty: DifficultyLevel,
     technique: PaintingTechnique,
   ) => void;
+  readonly onStartDiorama: (dioramaId: string) => void;
   readonly onResumeActiveCanvas: () => void;
   readonly onToggleTheme: () => UiTheme;
   readonly onToggleMute: () => boolean;
@@ -39,6 +41,7 @@ export interface HomeScreenCallbacks {
 
 export interface HomeOpenContext {
   readonly activeState: PaintState | null;
+  readonly activeMode?: '2d' | '3d' | 'none';
   readonly unlocks: UnlockData;
   readonly prefs: UserPreferences;
   readonly tab?: HomeTab;
@@ -79,6 +82,7 @@ export class HomeScreen {
   private readonly sheetBackdrop: HTMLDivElement;
 
   private activeState: PaintState | null = null;
+  private activeMode: '2d' | '3d' | 'none' = 'none';
   private unlocks: UnlockData | null = null;
   private prefs: UserPreferences | null = null;
   private activeTab: HomeTab = 'home';
@@ -125,6 +129,7 @@ export class HomeScreen {
     const tabDefs: ReadonlyArray<{ readonly id: HomeTab; readonly label: string }> = [
       { id: 'home', label: 'Inicio' },
       { id: 'collection', label: 'Colección' },
+      { id: 'diorama', label: 'Maquetas 3D' },
       { id: 'achievements', label: 'Logros' },
     ];
     for (const def of tabDefs) {
@@ -323,6 +328,7 @@ export class HomeScreen {
 
   open(context: HomeOpenContext): void {
     this.activeState = context.activeState;
+    this.activeMode = context.activeMode ?? (context.activeState ? '2d' : 'none');
     this.unlocks = context.unlocks;
     this.prefs = context.prefs;
     if (context.tab) this.activeTab = context.tab;
@@ -352,7 +358,7 @@ export class HomeScreen {
       this.closePopovers();
       return true;
     }
-    if (this.activeState) {
+    if (this.activeMode !== 'none') {
       this.callbacks.onResumeActiveCanvas();
       return true;
     }
@@ -363,10 +369,12 @@ export class HomeScreen {
     unlocks: UnlockData,
     prefs: UserPreferences,
     activeState: PaintState | null,
+    activeMode?: '2d' | '3d' | 'none',
   ): void {
     this.unlocks = unlocks;
     this.prefs = prefs;
     this.activeState = activeState;
+    if (activeMode !== undefined) this.activeMode = activeMode;
     if (!this.openFlag) return;
     this.renderNav();
     this.renderTabContent();
@@ -435,7 +443,12 @@ export class HomeScreen {
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
     }
 
-    this.resumeNavBtn.hidden = this.activeState === null;
+    this.resumeNavBtn.hidden = this.activeMode === 'none';
+    const resumeSpan = this.resumeNavBtn.querySelector('span');
+    if (resumeSpan) {
+      resumeSpan.textContent =
+        this.activeMode === '3d' ? 'Volver a la maqueta 3D' : 'Volver al lienzo';
+    }
 
     const totals = this.computeGlobalTotals();
     this.starsNavBtn.textContent = `★ ${totals.starsEarned}/${totals.starsTotal}`;
@@ -460,6 +473,8 @@ export class HomeScreen {
       this.renderHomeTab();
     } else if (this.activeTab === 'collection') {
       this.renderCollectionTab();
+    } else if (this.activeTab === 'diorama') {
+      this.renderDioramaTab();
     } else {
       this.renderAchievementsTab();
     }
@@ -688,6 +703,13 @@ export class HomeScreen {
     themesSection.append(themesHead, themesGrid);
     this.contentEl.append(themesSection);
 
+    // 2.5 Banda destacada: Modo Diorama Blanco (3D)
+    const featuredDiorama = DIORAMA_CATALOG[0];
+    if (featuredDiorama) {
+      const dioBanner = this.makeDioramaBanner(featuredDiorama);
+      this.contentEl.append(dioBanner);
+    }
+
     // 3. Toda la colección (acceso directo a Ficha de Obra)
     const collSection = document.createElement('section');
     collSection.className = 'home-section';
@@ -750,6 +772,152 @@ export class HomeScreen {
     }
 
     this.contentEl.append(header, grid);
+  }
+
+  private getDioramaStatus(item: DioramaSummary): {
+    pct: number;
+    hasProgress: boolean;
+    completed: boolean;
+    related2dDone: boolean;
+  } {
+    const saved = this.storage.loadDioramaProgress(item.id);
+    const completedFlag = Boolean(
+      saved?.completed || this.unlocks?.completedDioramaIds.includes(item.id),
+    );
+    const hasProgress = Boolean(saved && saved.placements.length > 0);
+    const pct = completedFlag
+      ? 100
+      : hasProgress
+        ? Math.min(99, Math.round((saved!.placements.length / Math.max(1, item.pieceCountEstimate)) * 100))
+        : 0;
+    const related2dDone = Boolean(
+      this.unlocks?.completedArtworkIds.includes(item.relatedArtworkId),
+    );
+    return { pct, hasProgress, completed: completedFlag, related2dDone };
+  }
+
+  private makeDioramaBanner(item: DioramaSummary): HTMLElement {
+    const st = this.getDioramaStatus(item);
+    const banner = document.createElement('section');
+    banner.className = 'home-diorama-banner';
+    banner.innerHTML = `
+      <div class="home-diorama-thumb-wrap">
+        <img src="${item.thumbUrl}" alt="${item.title} 3D" loading="lazy" draggable="false" />
+        <span class="home-diorama-badge">${ICONS.cube}<span>NUEVO · 3D</span></span>
+      </div>
+      <div class="home-diorama-copy">
+        <span class="home-kicker">Fase 2 · Maquetas 3D</span>
+        <h2>${item.title} — Construye la maqueta</h2>
+        <p>${item.description}</p>
+        <div class="home-diorama-meta">
+          <span>${item.stageCount} etapas · ${item.pieceCountEstimate} piezas 3D · Modos Relajado y Artesano</span>
+          ${st.related2dDone ? '<span class="diorama-2d-chip">★ Obra 2D completada</span>' : ''}
+        </div>
+      </div>
+      <div class="home-diorama-cta-wrap">
+        <button type="button" class="home-cta-primary" data-action="open-3d">
+          <span>${st.completed ? 'Admirar maqueta 3D' : st.hasProgress ? `Continuar · ${st.pct}%` : 'Construir Maqueta 3D'}</span>
+          ${ICONS.arrowRight}
+        </button>
+      </div>
+    `;
+    banner.querySelector('[data-action="open-3d"]')?.addEventListener('click', () => {
+      this.callbacks.onStartDiorama(item.id);
+    });
+    return banner;
+  }
+
+  private renderDioramaTab(): void {
+    const header = document.createElement('section');
+    header.className = 'collection-header';
+    const title = document.createElement('h1');
+    title.className = 'page-title';
+    title.textContent = 'Maquetas 3D';
+    const subtitle = document.createElement('p');
+    subtitle.className = 'page-subtitle';
+    subtitle.textContent =
+      'Arma maquetas arquitectónicas pieza por pieza en 3D: encajes magnéticos, modos Relajado y Artesano, vida ambiental y Horas del Sol.';
+    header.append(title, subtitle);
+    this.contentEl.append(header);
+
+    const grid = document.createElement('div');
+    grid.className = 'diorama-catalog-grid';
+
+    for (const item of DIORAMA_CATALOG) {
+      const st = this.getDioramaStatus(item);
+      const card = document.createElement('article');
+      card.className = 'diorama-showcase-card';
+
+      const imgCol = document.createElement('button');
+      imgCol.type = 'button';
+      imgCol.className = 'diorama-showcase-media';
+      imgCol.innerHTML = `
+        <img src="${item.thumbUrl}" alt="${item.title} (3D)" draggable="false" />
+        <span class="home-diorama-badge">${ICONS.cube}<span>Maqueta 3D</span></span>
+      `;
+      imgCol.addEventListener('click', () => this.callbacks.onStartDiorama(item.id));
+
+      const body = document.createElement('div');
+      body.className = 'diorama-showcase-body';
+      body.innerHTML = `
+        <span class="home-kicker">${item.category}</span>
+        <h2>${item.title}</h2>
+        <p class="home-hero-desc">${item.description}</p>
+        <p class="home-hero-specs">${item.stageCount} etapas narrativas · ${item.pieceCountEstimate} piezas compuestas con miniaturas 3D · Rotación manual (Artesano) o automática (Relajado) · Timelapse constructivo y postal PNG.</p>
+      `;
+
+      const badges = document.createElement('div');
+      badges.className = 'diorama-showcase-badges';
+      badges.innerHTML = `
+        <span class="diorama-status-pill">${st.completed ? '✓ Maqueta completada' : st.hasProgress ? `${st.pct}% construida` : 'Disponible desde el inicio'}</span>
+        ${st.related2dDone ? '<span class="diorama-2d-chip">★ Versión 2D completada</span>' : ''}
+      `;
+      body.append(badges);
+
+      if (st.hasProgress || st.completed) {
+        const track = document.createElement('div');
+        track.className = 'gallery-progress';
+        const fill = document.createElement('div');
+        fill.className = 'gallery-progress-fill';
+        fill.style.width = `${st.pct}%`;
+        track.append(fill);
+        body.append(track);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'home-hero-actions';
+
+      const launchBtn = document.createElement('button');
+      launchBtn.type = 'button';
+      launchBtn.className = 'home-cta-primary';
+      launchBtn.innerHTML = `<span>${
+        st.completed
+          ? 'Admirar maqueta 3D'
+          : st.hasProgress
+            ? `Continuar maqueta · ${st.pct}%`
+            : 'Construir maqueta 3D'
+      }</span>${ICONS.arrowRight}`;
+      launchBtn.addEventListener('click', () => this.callbacks.onStartDiorama(item.id));
+
+      const related2d = this.catalog.find((c) => c.id === item.relatedArtworkId);
+      actions.append(launchBtn);
+      if (related2d) {
+        const view2dBtn = document.createElement('button');
+        view2dBtn.type = 'button';
+        view2dBtn.className = 'home-cta-secondary';
+        view2dBtn.textContent = 'Ver cuadro 2D';
+        view2dBtn.addEventListener('click', () => {
+          this.openArtworkSheet(related2d, this.prefs?.lastDifficulty ?? 2, 'watercolor');
+        });
+        actions.append(view2dBtn);
+      }
+
+      body.append(actions);
+      card.append(imgCol, body);
+      grid.append(card);
+    }
+
+    this.contentEl.append(grid);
   }
 
   private makeSectionHeader(titleText: string, linkText: string, onLink: () => void): HTMLDivElement {
@@ -865,6 +1033,9 @@ export class HomeScreen {
     }
 
     const totals = this.computeGlobalTotals();
+    const completedDioramasCount = DIORAMA_CATALOG.filter((d) =>
+      this.unlocks?.completedDioramaIds.includes(d.id),
+    ).length;
     const summaryGrid = document.createElement('div');
     summaryGrid.className = 'ach-summary-grid';
     summaryGrid.append(
@@ -874,8 +1045,44 @@ export class HomeScreen {
         'Escenas con técnicas secretas',
         `${totals.masteredArtworks} / ${this.catalog.length}`,
       ),
+      this.makeSummaryCard(
+        'Maquetas 3D',
+        `${completedDioramasCount} / ${DIORAMA_CATALOG.length}`,
+      ),
     );
     pane.append(summaryGrid);
+
+    // Sección de maquetas 3D en Logros
+    const dioSec = document.createElement('section');
+    dioSec.className = 'ach-section';
+    const dioHeader = document.createElement('div');
+    dioHeader.className = 'ach-section-header';
+    dioHeader.innerHTML = `<h3>Maquetas 3D</h3><span>${completedDioramasCount} / ${DIORAMA_CATALOG.length} completadas</span>`;
+    dioSec.append(dioHeader);
+    for (const dio of DIORAMA_CATALOG) {
+      const st = this.getDioramaStatus(dio);
+      const row = document.createElement('div');
+      row.className = 'ach-row';
+      const info = document.createElement('button');
+      info.type = 'button';
+      info.className = 'ach-row-info ach-row-info-btn';
+      info.innerHTML = `
+        <img class="ach-thumb" src="${dio.thumbUrl}" alt="${dio.title} 3D" loading="lazy" />
+        <div class="ach-row-titles">
+          <strong>${dio.title} · 3D</strong>
+          <span>${st.completed ? '✓ Maqueta completada' : st.hasProgress ? `${st.pct}% construida` : `${dio.stageCount} etapas · ${dio.pieceCountEstimate} piezas`}</span>
+        </div>
+      `;
+      info.addEventListener('click', () => this.callbacks.onStartDiorama(dio.id));
+      const actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = `ach-tech-chip ${st.completed ? 'is-earned' : ''}`;
+      actionBtn.innerHTML = st.completed ? '✓ Completada' : `${ICONS.cube} Construir 3D`;
+      actionBtn.addEventListener('click', () => this.callbacks.onStartDiorama(dio.id));
+      row.append(info, actionBtn);
+      dioSec.append(row);
+    }
+    pane.append(dioSec);
 
     for (const cat of ARTWORK_CATEGORIES) {
       if (cat.id === 'all') continue;
@@ -1183,6 +1390,19 @@ export class HomeScreen {
       this.callbacks.onStartSession(item.id, diff, tech);
     });
     ctaRow.append(launchBtn);
+
+    const relatedDiorama = DIORAMA_CATALOG.find((d) => d.relatedArtworkId === item.id);
+    if (relatedDiorama) {
+      const dioBtn = document.createElement('button');
+      dioBtn.type = 'button';
+      dioBtn.className = 'home-cta-secondary sheet-diorama-btn';
+      dioBtn.innerHTML = `${ICONS.cube}<span>Construir Maqueta 3D</span>`;
+      dioBtn.addEventListener('click', () => {
+        this.closeSheet();
+        this.callbacks.onStartDiorama(relatedDiorama.id);
+      });
+      ctaRow.append(dioBtn);
+    }
 
     right.append(diffStep, techStep, ctaRow);
     sheet.append(closeBtn, left, right);

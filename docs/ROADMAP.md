@@ -118,16 +118,16 @@ Este documento rastrea el progreso real del proyecto por hitos. Cada vez que se 
 
 ---
 
-## Hito 5 — Fase 2: Modo *"Diorama Blanco"* (3D)
-**Estado:** Futuro
+## Hito 5 — Fase 2: Modo *"Maquetas 3D"* (Construcción estilo *Pocket World 3D*)
+**Estado:** Completado
 
-- [ ] Evaluar e integrar módulo Three.js con carga diferida (`src/diorama/`).
-- [ ] Construir primera maqueta arquitectónica blanca mediterránea en 3D.
-- [ ] Adaptar los materiales de *Paint Boost* a proyección de pintura en tiempo real sobre geometría 3D.
-- [ ] Implementar cámara orbital suave, sombras dinámicas e iluminación atmosférica.
-- [ ] Conectar desbloqueos entre obras 2D completadas y sus equivalentes en 3D.
+- [x] Evaluar e integrar módulo Three.js con carga diferida (`src/diorama/`).
+- [x] Rediseñar la Fase 2 hacia **construcción de maquetas pieza por pieza** en 5 etapas narrativas (*"Terraza sobre el Egeo"*, 49 piezas compuestas con texturas procedurales).
+- [x] Implementar **bandeja inferior con miniaturas 3D reales**, *drag & drop* desde la bandeja o clic-encaje con imán magnético, caída elástica, polvo dorado y audio táctil por material.
+- [x] Incorporar modos **Relajado** (siluetas guía + orientación automática) y **Artesano** (rotación manual de 90° con `E`/`Q` y sin siluetas fijas hasta acercar o usar Brújula `G`).
+- [x] Integrar cámara orbital suave, *Horas del Sol* 3D, **Timelapse constructivo en cascada (~9 s)**, postal PNG, persistencia `v2` y medalla en **Logros**.
 
-**Criterio de salida:** prototipo jugable del modo *Diorama Blanco* manteniendo la identidad sensorial de la Fase 1.
+**Criterio de salida:** maqueta 3D constructiva jugable de principio a fin, con identidad táctil propia y complementaria al modo 2D.
 
 ---
 

@@ -99,9 +99,9 @@ Para activar el sitio público en `https://palavicini77.github.io/paint_boost/`:
 
 ## Estado actual
 
-- **Hito actual:** **Fase 1 cerrada (Gold Master)** y desplegada en GitHub Pages (`https://palavicini77.github.io/paint_boost/`).
-- **Motor y datos:** textura de estado GPU 2D (`2048×12`, hasta 8.191 regiones), **30 paquetes de dificultad** (`6 obras × 5 niveles`), 6 shaders de técnicas con superficies de lienzo, micro-partículas, estelas y audio procedural dedicados, zoom máximo adaptativo (`18×` en Nv. 5), doble clic para zoom rápido, auto-avance inteligente por zona, celebración por bloque completado, cuadrículas (`3×2`, `4×3`, `5×4`) y botón/atajo `N` (*Siguiente color visible*).
-- **Persistencia, audio y PWA:** guardado automático en `localStorage` (`v3`) + **exportación/importación `.json`**, música ambiente zen generativa opcional, favicon SVG, metadatos Open Graph y manifiesto PWA instalable.
-- **Próximas fases:** **Fase 2** (*Diorama Blanco* en 3D con Three.js) y **Fase 3** (expansión de la biblioteca 2D y equilibrio de *Arquitectura*).
+- **Hito actual:** **Fase 2 (*Maquetas 3D* constructivas) completada** junto con la **Fase 1 (Gold Master)** en producción (`https://palavicini77.github.io/paint_boost/`).
+- **Motor y datos:** textura de estado GPU 2D (`2048×12`, hasta 8.191 regiones), **30 paquetes de dificultad** (`6 obras × 5 niveles`), 6 shaders de técnicas, zoom máximo adaptativo (`18×` en Nv. 5) + **módulo 3D Three.js diferido** (`src/diorama/`) estilo *Pocket World 3D* con la maqueta *"Terraza sobre el Egeo"* (5 etapas, 49 piezas compuestas con miniaturas 3D, modos *Relajado* / *Artesano* con rotación 90°, *Horas del Sol* 3D, timelapse constructivo y postal PNG).
+- **Persistencia, audio y PWA:** guardado automático en `localStorage` (`v3` para 2D y `v2:diorama` para 3D) + **exportación/importación `.json`**, audio procedural de pincel/ensamblaje, música zen opcional, favicon SVG, Open Graph y manifiesto PWA.
+- **Próximas fases:** **Fase 3** (expansión de la biblioteca 2D y equilibrio de *Arquitectura*) y nuevas maquetas 3D.
 - **Verificación y publicación:** script `npm.cmd run verify` (`tools/verify-catalog.mjs`), smoke test sobre `vite preview` y despliegue automatizado en GitHub Pages.
-- **Próximo paso:** `Hito 5 — Fase 2: Modo "Diorama Blanco" (3D)` con Three.js diferido.
+- **Próximo paso:** `Hito 6 — Fase 3: Expansión de la Biblioteca 2D` y nuevas maquetas arquitectónicas 3D.

@@ -20,11 +20,8 @@ import { PaintController } from './engine/painter';
 import { WebGL2PaintRenderer } from './engine/renderer';
 import { TimelapseController } from './engine/timelapse';
 import { getDifficulty } from './materials/difficulties';
-import {
-  getTechnique,
-  hasUnlockedBonusTechniques,
-  isTechniqueUnlocked,
-} from './materials/techniques';
+import { getTechnique, hasUnlockedBonusTechniques, isTechniqueUnlocked } from './materials/techniques';
+import type { DioramaSessionHandle } from './diorama/types';
 import { AtelierMode } from './modes/atelierMode';
 import { HomeScreen, type HomeTab } from './ui/homeScreen';
 import { HudController } from './ui/hud';
@@ -115,8 +112,18 @@ async function bootstrap(): Promise<void> {
   let controller: PaintController | null = null;
   let hud: HudController | null = null;
   let onboarding: OnboardingRibbon | null = null;
+  let dioramaSession: DioramaSessionHandle | null = null;
+  let activeMode: '2d' | '3d' | 'none' = 'none';
   let homeScreen: HomeScreen;
   let stateUnsubs: Array<() => void> = [];
+
+  const set2dLayerVisible = (visible: boolean): void => {
+    glCanvas.hidden = !visible;
+    ambientCanvas.hidden = !visible;
+    numbersCanvas.hidden = !visible;
+    hudRoot.hidden = !visible;
+  };
+  set2dLayerVisible(false);
 
   const startMs = performance.now();
   let lastMs = startMs;
@@ -153,6 +160,7 @@ async function bootstrap(): Promise<void> {
     if (renderer) renderer.resize(width, height);
     ambient.resize(width, height);
     overlay.resize(width, height);
+    dioramaSession?.resize();
   };
 
   const updatePreferences = (partial: Partial<UserPreferences>): void => {
@@ -177,11 +185,13 @@ async function bootstrap(): Promise<void> {
       sound.setAmbientMusicEnabled(partial.ambientMusic);
     }
     hud?.syncPreferences(prefs);
-    homeScreen.syncState(unlocks, prefs, state);
+    dioramaSession?.syncPreferences(prefs);
+    homeScreen.syncState(unlocks, prefs, state, activeMode);
   };
 
   const exportBackup = (): void => {
     saveCurrentProgress(true);
+    dioramaSession?.flushSave();
     const json = storage.exportBackupJson();
     const blob = new Blob([json], { type: 'application/json' });
     const dateTag = new Date().toISOString().slice(0, 10);
@@ -201,11 +211,13 @@ async function bootstrap(): Promise<void> {
         sound.setAmbientMusicEnabled(prefs.ambientMusic);
         hud?.updateUnlocks(unlocks);
         hud?.syncPreferences(prefs);
-        homeScreen.syncState(unlocks, prefs, state);
+        dioramaSession?.syncUnlocks(unlocks);
+        dioramaSession?.syncPreferences(prefs);
+        homeScreen.syncState(unlocks, prefs, state, activeMode);
         hud?.showToast(
           `Respaldo importado · ${result.importedSessions} lienzos y ★ ${result.restoredStars}`,
         );
-        if (state && !homeScreen.isOpen) {
+        if (state && activeMode === '2d' && !homeScreen.isOpen) {
           void enterCanvasSession(state.artwork.id, state.artwork.difficulty, state.technique, true);
         }
       })
@@ -220,6 +232,7 @@ async function bootstrap(): Promise<void> {
     const muted = sound.toggleMute();
     updatePreferences({ muted });
     hud?.syncMuteButton(muted);
+    dioramaSession?.syncMute(muted);
     return muted;
   };
 
@@ -233,14 +246,15 @@ async function bootstrap(): Promise<void> {
     if (!canUseAtmosphere(atmosphere)) return;
     updatePreferences({ lastAtmosphere: atmosphere });
     state?.setAtmosphere(atmosphere);
-    homeScreen.syncState(unlocks, prefs, state);
+    homeScreen.syncState(unlocks, prefs, state, activeMode);
   };
 
   const unlockPreviewAtmospheres = (): void => {
     unlocks = { ...unlocks, previewUnlocked: true };
     storage.saveUnlocks(unlocks);
     hud?.updateUnlocks(unlocks);
-    homeScreen.syncState(unlocks, prefs, state);
+    dioramaSession?.syncUnlocks(unlocks);
+    homeScreen.syncState(unlocks, prefs, state, activeMode);
     hud?.showToast('Vista previa de Luz del cuadro activada');
   };
 
@@ -286,7 +300,85 @@ async function bootstrap(): Promise<void> {
 
   const openMenu = (tab: HomeTab): void => {
     saveCurrentProgress(true);
-    homeScreen.open({ activeState: state, unlocks, prefs, tab });
+    dioramaSession?.flushSave();
+    dioramaSession?.pause();
+    set2dLayerVisible(false);
+    homeScreen.open({ activeState: state, activeMode, unlocks, prefs, tab });
+  };
+
+  const enterDioramaSession = async (dioramaId: string): Promise<void> => {
+    saveCurrentProgress(true);
+    sound.setSeaAmbientActive(false);
+    set2dLayerVisible(false);
+
+    if (dioramaSession && dioramaSession.dioramaId === dioramaId) {
+      activeMode = '3d';
+      homeScreen.close();
+      dioramaSession.syncUnlocks(unlocks);
+      dioramaSession.syncPreferences(prefs);
+      dioramaSession.resume();
+      return;
+    }
+
+    loadingOverlay.hidden = false;
+    const loadingCard = loadingOverlay.querySelector('.loading-card');
+    if (loadingCard) loadingCard.textContent = 'Preparando maqueta 3D...';
+
+    try {
+      const { createDioramaSession } = await import('./diorama/dioramaSession');
+      if (dioramaSession) {
+        dioramaSession.dispose();
+        dioramaSession = null;
+      }
+
+      dioramaSession = createDioramaSession({
+        container: app,
+        dioramaId,
+        storage,
+        sound,
+        prefs,
+        unlocks,
+        callbacks: {
+          onExitToMenu: (tab) => openMenu(tab),
+          onToggleMute: toggleMute,
+          onToggleTheme: toggleTheme,
+          onSelectAtmosphere: selectAtmosphere,
+          onUnlockPreviewAtmospheres: unlockPreviewAtmospheres,
+          onUpdatePreferences: updatePreferences,
+          onExportBackup: exportBackup,
+          onImportBackup: importBackup,
+          onDioramaCompleted: (completedId, _title, firstTime) => {
+            const set = new Set(unlocks.completedDioramaIds);
+            set.add(completedId);
+            unlocks = {
+              ...unlocks,
+              completedDioramaIds: [...set],
+              sunHoursUnlocked: true,
+            };
+            storage.saveUnlocks(unlocks);
+            hud?.updateUnlocks(unlocks);
+            dioramaSession?.syncUnlocks(unlocks);
+            homeScreen.syncState(unlocks, prefs, state, activeMode);
+            if (firstTime) {
+              hud?.showToast('¡Maqueta 3D registrada en Logros!');
+            }
+          },
+        },
+      });
+
+      activeMode = '3d';
+      homeScreen.close();
+      homeScreen.syncState(unlocks, prefs, state, activeMode);
+      dioramaSession.resume();
+    } catch (err) {
+      console.error(err);
+      showFatalError(
+        err instanceof Error ? err.message : 'No se pudo cargar la maqueta 3D.',
+      );
+    } finally {
+      if (loadingCard) loadingCard.textContent = 'Preparando lienzo...';
+      loadingOverlay.hidden = true;
+    }
   };
 
   const wireState = (targetState: PaintState): void => {
@@ -345,6 +437,7 @@ async function bootstrap(): Promise<void> {
         unlocks = {
           version: 2,
           completedArtworkIds: [...completedArtSet],
+          completedDioramaIds: unlocks.completedDioramaIds,
           completedDifficulties,
           completedTechniques,
           sunHoursUnlocked: true,
@@ -352,7 +445,8 @@ async function bootstrap(): Promise<void> {
         };
         storage.saveUnlocks(unlocks);
         hud?.updateUnlocks(unlocks);
-        homeScreen.syncState(unlocks, prefs, state);
+        dioramaSession?.syncUnlocks(unlocks);
+        homeScreen.syncState(unlocks, prefs, state, activeMode);
 
         const unlockedBonusNow = !hadBonusBefore && hasUnlockedBonusTechniques(artId, unlocks);
         if (unlockedBonusNow) {
@@ -437,6 +531,9 @@ async function bootstrap(): Promise<void> {
       state.artwork.difficulty === difficulty &&
       state.technique === safeTech
     ) {
+      dioramaSession?.pause();
+      activeMode = '2d';
+      set2dLayerVisible(true);
       homeScreen.close();
       handleResize();
       return;
@@ -555,8 +652,11 @@ async function bootstrap(): Promise<void> {
       }
 
       wireState(state);
+      dioramaSession?.pause();
+      activeMode = '2d';
+      set2dLayerVisible(true);
       homeScreen.close();
-      homeScreen.syncState(unlocks, prefs, state);
+      homeScreen.syncState(unlocks, prefs, state, activeMode);
       onboarding.sync(state, prefs.onboardingDismissed);
       handleResize();
     } catch (err) {
@@ -577,11 +677,25 @@ async function bootstrap(): Promise<void> {
       sound.unlock();
       void enterCanvasSession(artworkId, difficulty, technique);
     },
-    onResumeActiveCanvas: () => {
-      if (!state) return;
+    onStartDiorama: (dioramaId) => {
       sound.unlock();
-      homeScreen.close();
-      handleResize();
+      void enterDioramaSession(dioramaId);
+    },
+    onResumeActiveCanvas: () => {
+      sound.unlock();
+      if (activeMode === '3d' && dioramaSession) {
+        set2dLayerVisible(false);
+        homeScreen.close();
+        dioramaSession.resume();
+        return;
+      }
+      if (state) {
+        activeMode = '2d';
+        dioramaSession?.pause();
+        set2dLayerVisible(true);
+        homeScreen.close();
+        handleResize();
+      }
     },
     onToggleTheme: toggleTheme,
     onToggleMute: toggleMute,
@@ -590,7 +704,7 @@ async function bootstrap(): Promise<void> {
     onImportBackup: importBackup,
   });
 
-  homeScreen.open({ activeState: null, unlocks, prefs, tab: 'home' });
+  homeScreen.open({ activeState: null, activeMode: 'none', unlocks, prefs, tab: 'home' });
 
   window.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && homeScreen.isOpen) {
@@ -604,7 +718,7 @@ async function bootstrap(): Promise<void> {
     const rawDtSec = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
     lastMs = nowMs;
 
-    if (!homeScreen.isOpen && state && camera && renderer) {
+    if (!homeScreen.isOpen && activeMode === '2d' && state && camera && renderer) {
       simTimeSec += rawDtSec;
       timelapse?.update(nowMs);
       camera.update(rawDtSec, state.reducedMotion);
@@ -622,6 +736,7 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('beforeunload', () => {
     saveCurrentProgress(true);
+    dioramaSession?.dispose();
     timelapse?.stop();
     atelier?.dispose();
     state?.dispose();

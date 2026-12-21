@@ -4,6 +4,42 @@ Todos los cambios notables de **Paint Boost** se documentarán en este archivo.
 
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto seguirá [Semantic Versioning](https://semver.org/lang/es/) a partir de su primera versión jugable.
 
+## [2.2.0] — Salto gráfico de "Maquetas 3D" (Opción A + C)
+
+### Added
+- **Iluminación de estudio real (IBL):** mapa de entorno procedural (`PMREMGenerator` + `RoomEnvironment`) modulado por *Horas del Sol* para reflejos reales en cúpulas cobalto, agua, cerámica y latón.
+- **Texturas PBR 512×512 (`map` + `bumpMap`):** cal encalada, mampostería caliza, baldosas de terracota, **tejas árabes acanaladas**, tablones de cedro, lona a rayas azul/crema, cerámica esmaltada y hierro forjado.
+- **Shader de mar Egeo vivo:** degradado de profundidad turquesa → azul Egeo, ondas/cáusticas animadas y **espuma blanca abrazando la costa y escollos**.
+- **Fantasmas holograma con aristas luminosas (`EdgesGeometry`):** relleno sutil translúcido + contorno azul/verde/ámbar que deja ver con claridad la arquitectura bajo la silueta.
+- **Halos aditivos en faroles** para *Atardecer*, *Alba* y *Noche*, **miniaturas 3D a 256×256 con IBL** y cargador opcional diferido `src/diorama/glbLoader.ts` listo para futuras piezas `.glb`.
+
+### Changed
+- **Reconstrucción escultórica de *"Terraza sobre el Egeo"*** (mismos 49 `pieceId` compatibles con progreso `v2`): pedestal de nogal biselado con placa dorada, acantilados orgánicos esculpidos, arquitectura con esquinas redondeadas (`RoundedBoxGeometry`), cúpulas y macetas/ánforas torneadas (`LatheGeometry`), tambor con 6 ventanitas, balcones con barrotes, toldos a rayas, escalera con gato dormido, rincón de café, escalera curva en el molino, aspas con entramado, puertas/ventanas detalladas con jardineras, árboles ramificados con copas frondosas y veleros con casco curvo y velas infladas.
+
+## [2.1.0] — Fase 2 (Giro Constructivo): "Maquetas 3D" estilo Pocket World
+
+### Changed
+- **Giro de pintar diorama a construir la maqueta pieza por pieza:** reemplazado el pintado por números 3D por un kit artesanal de **5 etapas y 49 piezas compuestas** (*"Terraza sobre el Egeo"*) con texturas procedurales generadas en `<canvas>` (cal, piedra, terracota, madera de cedro, agua y cerámica).
+- **Sección renombrada a `Maquetas 3D`** en *El Salón del Atelier*, portada, Ficha de Obra y *Logros*.
+- **Persistencia `paint_boost:v2:diorama:*`** registrando el orden de piezas ensambladas (`placements`) y el modo preferido (*Relajado* / *Artesano*).
+
+### Added
+- **Bandeja inferior con miniaturas 3D reales** (`src/diorama/thumbnailRenderer.ts`), agrupación por tipo (`×2`, `×3`, `×4`) e interacción híbrida (*arrastrar directo a la escena 3D* o *clic en tarjeta → clic en encaje*).
+- **Modos `Relajado` y `Artesano`:** siluetas fantasma guía y giro automático en *Relajado*; sin fantasmas fijos y rotación manual de 90° (`E`/`Q` o botón `90°`) con feedback verde/ámbar en *Artesano*.
+- **Sensación táctil (*juice*):** animación de caída elástica (*spring-drop*), partículas de polvo dorado al encajar, audio táctil de ensamblaje por material en `SoundEngine` (`playAssemblyPick`, `playAssemblyRotate`, `playAssemblySnap`, `playStageComplete`), despertar progresivo por etapa y **Timelapse constructivo en cascada (~9 s)**.
+
+### Removed
+- Eliminado `src/diorama/dioramaNumbersOverlay.ts` (ya no se usan números flotantes en 3D).
+
+## [2.0.0] — Fase 2: Modo "Diorama Blanco" (3D)
+
+### Added
+- **Módulo Three.js con carga diferida (`src/diorama/`):** `three` se empaqueta en un *chunk* independiente que solo se descarga al abrir una maqueta 3D, preservando el peso inicial del modo 2D.
+- **Primera maqueta protagonista — *"Terraza sobre el Egeo"* (3D):** isla cicládica procedural en yeso blanco mate con aristas editoriales y **112 piezas pintables** (gran arco, pérgola, capilla de cúpulas cobalto, casas escalonadas, molino con aspas giratorias, muelle, 2 veleros, olivo, cipreses, cascadas de buganvilla y faroles con luces reales).
+- **Materiales PBR con expansión líquida 3D:** 10 materiales físicos numerados (*Cal blanca, Piedra caliza, Mar Egeo, Cobalto, Terracota, Cerámica turquesa, Buganvilla, Olivo, Cedro y Pan de oro/faroles*) extendiendo `MeshStandardMaterial` vía `onBeforeCompile` desde el punto exacto del clic (`hitOrigin`), con borde húmedo, ondas en el mar y emisión cálida nocturna.
+- **Interacción y UX 3D:** cámara orbital amortiguada (ratón y táctil), alternador *Órbita / Pincel continuo*, etiquetas numéricas con oclusión real por raycast, brújula orbital (`G`), cuentagotas (`Alt + clic`), atajos (`1–0`, `R`, `N`, `V`, `M`), timelapse orbital (~8 s) y exportación de postal PNG.
+- **Integración con *El Salón del Atelier*, persistencia y Logros:** nueva pestaña **Diorama 3D** (disponible desde el inicio), banda destacada en *Inicio*, acceso directo desde la Ficha de Obra 2D, guardado automático `paint_boost:v1:diorama:*`, respaldo `.json` compatible hacia atrás y medalla en Logros.
+
 ## [1.0.1] — Separación Tema del Atelier / Luz del cuadro y reflejo solo al completar
 
 ### Changed
